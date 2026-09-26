@@ -1,0 +1,148 @@
+import { ActivityDefinition } from '../types';
+
+/** 数据表（对齐影刀「数据表格」）：{ columns, rows } 结构，可导出 Excel/CSV */
+export const tableActivities: ActivityDefinition[] = [
+  {
+    type: 'table.create',
+    label: '创建数据表',
+    category: 'table',
+    icon: '🗂️',
+    color: '#08979c',
+    description: '按列名创建一个空数据表变量（后续可添加行、筛选、导出）',
+    properties: [
+      { name: 'columns', label: '列名', type: 'string', required: true, placeholder: '姓名,年龄,城市', description: '用逗号分隔多个列名', group: '基本设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', required: true, defaultValue: 'dataTable', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'table', label: '数据表', type: 'object' },
+      { name: 'columns', label: '列名', type: 'array' },
+      { name: 'rowCount', label: '行数', type: 'number' },
+    ],
+  },
+  {
+    type: 'table.addRow',
+    label: '添加数据行',
+    category: 'table',
+    icon: '➕',
+    color: '#08979c',
+    description: '往数据表里加一行（支持 JSON 数组、{列名:值} 或逗号分隔文本）',
+    properties: [
+      { name: 'tableVar', label: '数据表变量', type: 'variable', required: true, description: '变量名，如 dataTable', group: '基本设置' },
+      { name: 'values', label: '行数据', type: 'expression', required: true, placeholder: '["张三",18] 或 张三,18 或 {"姓名":"张三"}', group: '基本设置' },
+      { name: 'position', label: '插入位置', type: 'select', defaultValue: 'append', options: [
+        { label: '追加到末尾', value: 'append' },
+        { label: '插入到首行', value: 'prepend' },
+      ], group: '高级设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', defaultValue: 'dataTable', description: '写回哪个变量（建议和上面同一个）', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'table', label: '数据表', type: 'object' },
+      { name: 'rowIndex', label: '写入行号', type: 'number' },
+    ],
+  },
+  {
+    type: 'table.read',
+    label: '读取数据表',
+    category: 'table',
+    icon: '📖',
+    color: '#08979c',
+    description: '读取单元格/整行/整列/行数/列名',
+    properties: [
+      { name: 'tableVar', label: '数据表变量', type: 'variable', required: true, group: '基本设置' },
+      { name: 'mode', label: '读取方式', type: 'select', defaultValue: 'cell', options: [
+        { label: '单元格', value: 'cell' },
+        { label: '整行', value: 'row' },
+        { label: '整列', value: 'column' },
+        { label: '行数', value: 'count' },
+        { label: '列名列表', value: 'columns' },
+      ], group: '基本设置' },
+      { name: 'rowIndex', label: '行号', type: 'number', defaultValue: 0, description: '从 0 开始，负数为倒数（-1 表示最后一行）', group: '基本设置' },
+      { name: 'column', label: '列', type: 'string', placeholder: '列名 或 列序号(从0开始)', group: '基本设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', required: true, defaultValue: 'cellValue', group: '基本设置' },
+    ],
+    outputs: [{ name: 'value', label: '读取结果', type: 'object' }],
+  },
+  {
+    type: 'table.filter',
+    label: '筛选数据行',
+    category: 'table',
+    icon: '🔎',
+    color: '#08979c',
+    description: '按某列的条件筛选出新的数据表',
+    properties: [
+      { name: 'tableVar', label: '数据表变量', type: 'variable', required: true, group: '基本设置' },
+      { name: 'column', label: '筛选列', type: 'string', required: true, placeholder: '列名 或 列序号(从0开始)', group: '基本设置' },
+      { name: 'operator', label: '条件', type: 'select', defaultValue: 'equals', options: [
+        { label: '等于', value: 'equals' },
+        { label: '不等于', value: 'notEquals' },
+        { label: '包含', value: 'contains' },
+        { label: '不包含', value: 'notContains' },
+        { label: '大于', value: 'gt' },
+        { label: '大于等于', value: 'ge' },
+        { label: '小于', value: 'lt' },
+        { label: '小于等于', value: 'le' },
+        { label: '为空', value: 'empty' },
+        { label: '不为空', value: 'notEmpty' },
+      ], group: '基本设置' },
+      { name: 'value', label: '比较值', type: 'expression', description: '「为空/不为空」条件不需要填', group: '基本设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', defaultValue: 'filteredTable', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'table', label: '筛选后数据表', type: 'object' },
+      { name: 'count', label: '命中行数', type: 'number' },
+    ],
+  },
+  {
+    type: 'table.transform',
+    label: '变换数据表',
+    category: 'table',
+    icon: '🔀',
+    color: '#08979c',
+    description: '排序 / 去重 / 倒序 / 取前 N 行',
+    properties: [
+      { name: 'tableVar', label: '数据表变量', type: 'variable', required: true, group: '基本设置' },
+      { name: 'operation', label: '操作', type: 'select', defaultValue: 'sort', options: [
+        { label: '排序', value: 'sort' },
+        { label: '去重', value: 'unique' },
+        { label: '倒序', value: 'reverse' },
+        { label: '取前N行', value: 'limit' },
+      ], group: '基本设置' },
+      { name: 'column', label: '排序列', type: 'string', description: '排序/去重时使用', group: '基本设置' },
+      { name: 'order', label: '排序方向', type: 'select', defaultValue: 'asc', options: [
+        { label: '升序', value: 'asc' },
+        { label: '降序', value: 'desc' },
+      ], group: '基本设置' },
+      { name: 'numeric', label: '按数字比较', type: 'boolean', defaultValue: true, description: '勾选后 10 > 9；不勾选按文本比较', group: '高级设置' },
+      { name: 'limit', label: '取前N行', type: 'number', defaultValue: 0, description: '仅「取前N行」时使用，0 表示不限制', group: '基本设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', defaultValue: 'dataTable', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'table', label: '变换后数据表', type: 'object' },
+      { name: 'count', label: '行数', type: 'number' },
+    ],
+  },
+  {
+    type: 'table.export',
+    label: '导出数据表',
+    category: 'table',
+    icon: '📤',
+    color: '#08979c',
+    description: '把数据表写成 Excel(xlsx) 或 CSV 文件',
+    properties: [
+      { name: 'tableVar', label: '数据表变量', type: 'variable', required: true, group: '基本设置' },
+      { name: 'filePath', label: '保存路径', type: 'string', required: true, placeholder: 'D:\\导出\\报表.xlsx', group: '基本设置' },
+      { name: 'format', label: '文件格式', type: 'select', defaultValue: 'auto', options: [
+        { label: '按扩展名自动', value: 'auto' },
+        { label: 'Excel (.xlsx)', value: 'xlsx' },
+        { label: 'CSV (.csv)', value: 'csv' },
+      ], group: '基本设置' },
+      { name: 'sheetName', label: '工作表名', type: 'string', defaultValue: 'Sheet1', description: '导出 xlsx 时使用', group: '高级设置' },
+      { name: 'includeHeader', label: '包含表头', type: 'boolean', defaultValue: true, group: '高级设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', description: '可选：把导出路径写入变量', group: '高级设置' },
+    ],
+    outputs: [
+      { name: 'filePath', label: '导出路径', type: 'string' },
+      { name: 'rows', label: '导出行数', type: 'number' },
+    ],
+  },
+];

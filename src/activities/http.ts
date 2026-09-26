@@ -1,0 +1,85 @@
+import { ActivityDefinition } from '../types';
+
+export const httpActivities: ActivityDefinition[] = [
+  {
+    type: 'http.get',
+    label: 'GET请求',
+    category: 'http',
+    icon: '📥',
+    color: '#eb2f96',
+    description: '发送HTTP GET请求',
+    properties: [
+      { name: 'url', label: '请求地址', type: 'string', required: true, placeholder: 'https://api.example.com/data', group: '基本设置' },
+      { name: 'headers', label: '请求头', type: 'code', placeholder: '{"Content-Type": "application/json"}', group: '基本设置' },
+      { name: 'params', label: '查询参数', type: 'code', placeholder: '{"page": 1, "size": 10}', group: '基本设置' },
+      { name: 'timeout', label: '超时时间(秒)', type: 'number', defaultValue: 30, group: '高级设置' },
+      { name: 'resultVar', label: '结果变量', type: 'string', defaultValue: 'response', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'body', label: '响应体', type: 'object' },
+      { name: 'status', label: '状态码', type: 'number' },
+      { name: 'headers', label: '响应头', type: 'object' },
+    ],
+  },
+  {
+    type: 'http.post',
+    label: 'POST请求',
+    category: 'http',
+    icon: '📤',
+    color: '#eb2f96',
+    description: '发送HTTP POST请求',
+    properties: [
+      { name: 'url', label: '请求地址', type: 'string', required: true, group: '基本设置' },
+      { name: 'params', label: '查询参数', type: 'code', placeholder: '{"page": 1} 或 a=1&b=2', group: '基本设置' },
+      { name: 'contentType', label: '内容类型', type: 'select', defaultValue: 'json', options: [
+        { label: 'JSON', value: 'json' },
+        { label: 'Form Data', value: 'form' },
+        { label: 'XML', value: 'xml' },
+        { label: 'Raw', value: 'raw' },
+      ], group: '基本设置' },
+      { name: 'body', label: '请求体', type: 'code', required: true, group: '基本设置' },
+      { name: 'headers', label: '请求头', type: 'code', group: '基本设置' },
+      { name: 'timeout', label: '超时时间(秒)', type: 'number', defaultValue: 30, group: '高级设置' },
+      { name: 'resultVar', label: '结果变量', type: 'string', defaultValue: 'response', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'body', label: '响应体', type: 'object' },
+      { name: 'status', label: '状态码', type: 'number' },
+    ],
+  },
+  {
+    type: 'http.request',
+    label: '自定义请求',
+    category: 'http',
+    icon: '⚡',
+    color: '#eb2f96',
+    description: '发送自定义HTTP请求（支持PUT/DELETE/PATCH等）',
+    properties: [
+      { name: 'method', label: '请求方法', type: 'select', defaultValue: 'GET', options: [
+        { label: 'GET', value: 'GET' },
+        { label: 'POST', value: 'POST' },
+        { label: 'PUT', value: 'PUT' },
+        { label: 'DELETE', value: 'DELETE' },
+        { label: 'PATCH', value: 'PATCH' },
+        { label: 'HEAD', value: 'HEAD' },
+      ], group: '基本设置' },
+      { name: 'url', label: '请求地址', type: 'string', required: true, group: '基本设置' },
+      { name: 'params', label: '查询参数', type: 'code', placeholder: '{"page": 1} 或 a=1&b=2', group: '基本设置' },
+      { name: 'contentType', label: '内容类型', type: 'select', defaultValue: 'json', options: [
+        { label: 'JSON', value: 'json' },
+        { label: 'Form Data', value: 'form' },
+        { label: 'XML', value: 'xml' },
+        { label: 'Raw', value: 'raw' },
+      ], group: '基本设置' },
+      { name: 'headers', label: '请求头', type: 'code', group: '基本设置' },
+      { name: 'body', label: '请求体', type: 'code', group: '基本设置' },
+      { name: 'timeout', label: '超时时间(秒)', type: 'number', defaultValue: 30, group: '高级设置' },
+      { name: 'resultVar', label: '结果变量', type: 'string', defaultValue: 'response', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'body', label: '响应体', type: 'object' },
+      { name: 'status', label: '状态码', type: 'number' },
+      { name: 'headers', label: '响应头', type: 'object' },
+    ],
+  },
+];
