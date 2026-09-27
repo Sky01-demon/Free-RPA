@@ -23,7 +23,8 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync, execFile } = require('child_process');
 
-const EXE = process.env.FREE_RPA_EXE || 'D:/自制RPA/Free-RPA/Free-RPA.exe';
+// 统一入口：FREE_RPA_EXE 指定 → 用它；否则挑「仓库构建 / D 盘部署」里更新的那份（见 e2e-common.cjs）
+const EXE = require('./e2e-common.cjs').resolveExe();
 const PORT = 9421;
 const WORK = process.env.FREE_RPA_P1_DIR || 'D:/自制RPA-e2e/p1';
 const SMTP_PORT = 2527;

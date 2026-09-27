@@ -25,10 +25,27 @@ import { registerMailIPC } from './mail-manager';
 import { registerOfficeIPC } from './office-manager';
 import { registerDbIPC } from './db-manager';
 import { buildStartProcessScript, buildKillProcessScript, buildListProcessScript } from './process-powershell';
+import { registerPythonIPC } from './python-manager';
 
 let mainWindow: BrowserWindow | null = null;
 /** 机器人模式（导出的 exe / --run-robot）下的运行会话；普通编辑器模式恒为 null */
 let robotSession: RobotSession | null = null;
+
+/**
+ * 「主进程能力」类组件（邮件 / 文档 / 数据库 / 进程 / Python）的 IPC 注册。
+ * 只注册一次：重复 ipcMain.handle 同一个通道会直接抛错。
+ * 编辑器与机器人模式都要调用——导出的机器人里同样可能有这些组件。
+ */
+let capabilityIpcRegistered = false;
+function registerCapabilityIPC() {
+  if (capabilityIpcRegistered) return;
+  capabilityIpcRegistered = true;
+  registerMailIPC(ipcMain);
+  registerOfficeIPC(ipcMain);
+  registerDbIPC(ipcMain);
+  registerProcessIPC();
+  registerPythonIPC(ipcMain);
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -64,11 +81,8 @@ function createWindow() {
   // Register scheduler IPC and start timers
   registerSchedulerIPC(mainWindow);
   schedulerManager.start();
-  // 邮件 / 文档 / 数据库 / 进程管理
-  registerMailIPC(ipcMain);
-  registerOfficeIPC(ipcMain);
-  registerDbIPC(ipcMain);
-  registerProcessIPC();
+  // 邮件 / 文档 / 数据库 / 进程管理 / Python
+  registerCapabilityIPC();
   // 浏览器插件拾取接收服务
   startExtensionPickServer();
 }
@@ -839,6 +853,7 @@ ipcMain.handle('extension:auto-install', async (_, browser?: 'chrome' | 'edge') 
     const watched: ('chrome' | 'edge')[] = [];     // 浏览器还开着、需要等退出后再处理的
     const pendingEnable: ('chrome' | 'edge')[] = []; // 已装入但需要用户点一次「启用」的
     const offStoreBlocked: ('chrome' | 'edge')[] = []; // 已装入但被浏览器锁死（开关置灰）
+    const removedIn: ('chrome' | 'edge')[] = [];   // 浏览器记着「装过又被移除」，重启后才能重装
     for (const b of targets) {
       const label = b === 'edge' ? 'Edge' : 'Chrome';
       try {
@@ -885,7 +900,14 @@ ipcMain.handle('extension:auto-install', async (_, browser?: 'chrome' | 'edge') 
             steps.push({ name: `${label} 浏览器内状态`, ok: false, detail: '尚未装入：浏览器正在运行，注册表要等它下次启动才读。完全退出后重新打开即可装入' });
           } else if (state.removedAfterInstall || blocked.blocked) {
             okAll = false;
-            steps.push({ name: `${label} 浏览器内状态`, ok: false, detail: '尚未装入：此前的「已移除」记录挡住了重装（见上一步）' });
+            // 与「诊断」路径同口径：这不是死局，完全退出浏览器后重开会自动重装；
+            // 也把它算进 needRestart，让弹窗给出可行动作（以前只有一句「请查看上方明细」）。
+            removedIn.push(b);
+            steps.push({
+              name: `${label} 浏览器内状态`,
+              ok: false,
+              detail: '尚未装入：浏览器还记着这个插件「装过又被移除」，会自动忽略再次投递（external_uninstalls / 幽灵记录）——请完全退出该浏览器（含托盘后台）后重新打开；若仍不出现，再点一次「一键安装插件」，或改用「免启用拾取浏览器」（零点击）',
+            });
           } else {
             okAll = false;
             steps.push({ name: `${label} 浏览器内状态`, ok: false, detail: '尚未装入：重新打开浏览器即可自动装入' });
@@ -925,7 +947,10 @@ ipcMain.handle('extension:auto-install', async (_, browser?: 'chrome' | 'edge') 
     }
 
     const nameOf = (b: 'chrome' | 'edge') => (b === 'edge' ? 'Edge' : 'Chrome');
-    const needRestart = watched.filter((b) => !pendingEnable.includes(b) && !offStoreBlocked.includes(b));
+    const needRestart = [...new Set([
+      ...watched.filter((b) => !pendingEnable.includes(b) && !offStoreBlocked.includes(b)),
+      ...removedIn,
+    ])];
     steps.push({
       name: '完成',
       ok: okAll && pendingEnable.length === 0 && offStoreBlocked.length === 0,
@@ -934,7 +959,7 @@ ipcMain.handle('extension:auto-install', async (_, browser?: 'chrome' | 'edge') 
         : pendingEnable.length
           ? `插件已装入 ${pendingEnable.map(nameOf).join('、')}，但浏览器要求你点一次「启用」（非商店扩展的安全确认，只此一次；启用后会跨版本自动更新）。`
           : needRestart.length
-            ? `已注册到 ${needRestart.map(nameOf).join('、')}；请完全退出该浏览器（含托盘后台进程）后重新打开，插件会自动装入（退出后我们会自动清掉「已移除」阻止记录）。${serverHint}`
+            ? `已注册到 ${needRestart.map(nameOf).join('、')}；请完全退出该浏览器（含托盘后台进程）后重新打开，插件会自动装入。${serverHint}`
             : okAll
               ? `插件已就绪，可以拾取。${serverHint}`
               : '存在失败步骤，请查看上方明细',
@@ -1171,8 +1196,10 @@ app.whenReady().then(async () => {
       robotSession = new RobotSession(robotArg.file, { autoClose: robotArg.autoClose });
       robotSession.startLog();
       await robotSession.open();
-      // 浏览器类组件要用的 IPC 必须注册；定时任务与插件拾取服务在机器人模式不启动
+      // 浏览器类组件要用的 IPC 必须注册；邮件/文档/数据库/Python 这些主进程能力同样要注册
+      // （导出的机器人里也可能有这些组件）。定时任务与插件拾取服务在机器人模式不启动。
       if (robotSession.window) registerBrowserIPC(robotSession.window);
+      registerCapabilityIPC();
       console.log(`[robot] 已加载机器人「${robotSession.name}」（${robotArg.file}）`);
     } catch (err: any) {
       dialog.showErrorBox('机器人启动失败', String(err?.message || err));

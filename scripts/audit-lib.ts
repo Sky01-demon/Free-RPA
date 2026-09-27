@@ -149,6 +149,12 @@ const EXPECTED_CALLS: Record<string, string[]> = {
   'system.startProcess': ['process.start'],
   'system.killProcess': ['process.kill'],
   'system.listProcess': ['process.list'],
+  'python.run': ['python.run'],
+  // 调自定义模块也是走「执行代码」这条路（运行器脚本 + stdin 传参）
+  'python.callModule': ['python.run'],
+  'python.pipInstall': ['python.pipInstall'],
+  'python.checkEnv': ['python.detect', 'python.modulesDir'],
+  'python.openModulesDir': ['python.openModulesDir'],
 };
 
 interface Fixtures { workDir: string; xlsx: string; csv: string; txt: string; subFlow: string; png: string }
@@ -239,6 +245,12 @@ function fixturesFor(type: string, f: Fixtures): Record<string, any> {
     'system.startProcess': { filePath: 'notepad.exe', args: '', workDir: '', waitForExit: false, windowStyle: 'normal' },
     'system.killProcess': { target: 'notepad' },
     'system.listProcess': { nameFilter: 'node', resultVariable: 'auditProcs' },
+    // Python：真实执行在主进程（electron/python-manager.ts），体检只核对「面板字段 → 参数」与输出回填
+    'python.run': { source: 'code', scriptPath: '', code: 'print("hi")', args: 'a "b c"', outputMode: 'json', resultVariable: 'auditPyRun', workDir: '', moduleDirs: '', interpreter: 'auto', interpreterPath: '', timeout: 5 },
+    'python.callModule': { module: 'math', function: 'sqrt', args: '[4]', kwargs: '{}', resultVariable: 'auditPyCall', workDir: '', moduleDirs: '', interpreter: 'auto', interpreterPath: '', timeout: 5 },
+    'python.pipInstall': { packages: 'requests,pandas', mirror: 'tsinghua', mirrorUrl: '', upgrade: true, userSite: false, resultVariable: 'auditPipResult', interpreter: 'auto', interpreterPath: '', timeout: 5 },
+    'python.checkEnv': { interpreter: 'auto', interpreterPath: '', listPackages: true, resultVariable: 'auditPyEnv' },
+    'python.openModulesDir': { resultVariable: 'auditPyDir' },
   };
   return map[type] || {};
 }
@@ -416,6 +428,21 @@ function createMock() {
         },
         kill: async () => { calls.push('process.kill'); return { success: true, killed: 1 }; },
         list: async () => { calls.push('process.list'); return { success: true, processes: [{ ProcessName: 'node', Id: 1, memMB: 10, MainWindowTitle: '' }] }; },
+      },
+      // Python：真实解释器/ pip 都在主进程跑，这里只是桩，验「参数拼对没、输出回填没」
+      python: {
+        detect: async () => { calls.push('python.detect'); return { ok: true, exePath: 'C:/Python312/python.exe', prefixArgs: [], version: '3.12.1', realPath: 'C:/Python312/python.exe', label: 'python' }; },
+        modulesDir: async () => { calls.push('python.modulesDir'); return { dir: 'C:/tmp/free-rpa/python-modules' }; },
+        openModulesDir: async () => { calls.push('python.openModulesDir'); return { dir: 'C:/tmp/free-rpa/python-modules', ok: true }; },
+        run: async (opts: any) => {
+          calls.push('python.run');
+          // 调自定义模块时模拟真实运行器的结果信封（stdout 一行 JSON）
+          const isModule = String(opts?.code || '').includes('module_name');
+          const stdout = isModule ? JSON.stringify({ ok: true, result: 2, note: '' }) + '\n' : JSON.stringify({ ok: true, value: 'hi' }) + '\n';
+          return { ok: true, stdout, stderr: '', exitCode: 0, timedOut: false, durationMs: 12, interpreter: { ok: true, version: '3.12.1' }, modulesDir: 'C:/tmp/free-rpa/python-modules' };
+        },
+        pipInstall: async () => { calls.push('python.pipInstall'); return { ok: true, success: true, installed: ['requests-2.32.3'], alreadySatisfied: 1, output: 'Successfully installed requests-2.32.3', exitCode: 0, timedOut: false }; },
+        listPackages: async () => { calls.push('python.listPackages'); return { ok: true, packages: [{ name: 'requests', version: '2.32.3' }] }; },
       },
       onLog: () => () => {},
     },

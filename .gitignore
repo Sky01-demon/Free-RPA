@@ -75,3 +75,11 @@ pnpm-lock.yaml
 next-env.d.ts
 .next/
 nuxt/
+
+# === 本地开发工具配置（不上传） ===
+.agents/
+.freebuff/
+.zcodeignore
+
+# === 签名私钥目录（由 scripts/gen-extension-key.cjs 本地生成） ===
+build-assets/

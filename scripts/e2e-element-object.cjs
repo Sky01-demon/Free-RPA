@@ -10,8 +10,8 @@ const net = require('net');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
-// 默认用 D 盘部署目录的打包版；换机器/换目录时用 FREE_RPA_EXE 覆盖
-const EXE = process.env.FREE_RPA_EXE || 'D:/自制RPA/Free-RPA/Free-RPA.exe';
+// 统一入口：FREE_RPA_EXE 指定 → 用它；否则挑「仓库构建 / D 盘部署」里更新的那份（见 e2e-common.cjs）
+const EXE = require('./e2e-common.cjs').resolveExe();
 const PORT = 9421;
 
 let passed = 0, failed = 0;
@@ -249,7 +249,7 @@ let bpage = null;
   const PAGE_URL = `http://127.0.0.1:${webPort}/form.html`;
   console.log('  测试页:', PAGE_URL);
 
-  console.log('\n== 启动打包版（D 盘部署目录） ==');
+  console.log('\n== 启动打包版 ==');
   app = spawn(EXE, [`--remote-debugging-port=${PORT}`], { detached: true, stdio: 'ignore' });
   app.unref();
   const appTarget = await waitFor(async () => {
@@ -458,7 +458,9 @@ let bpage = null;
         await waitFor(async () => (await pickerModalText(page)).includes('拾取中') ? null : true, 25000, 700);
         continue;
       }
-      const btn = await modalButtonRect(page, '桌内拾取');
+      // 弹窗可能在重渲染 / 下拉框刚收起 / 甚至被误点关掉，给它几秒再找一次（直接判「没有按钮」会假红）
+      let btn = await modalButtonRect(page, '桌内拾取');
+      if (!btn) btn = await waitFor(async () => (await modalButtonRect(page, '桌内拾取')) || null, 8000, 600);
       if (!btn) {
         console.log('  可见弹窗里没有「桌内拾取」按钮，当前弹窗文本: ' + String(await pickerModalText(page)).replace(/\s+/g, ' ').slice(-200));
         return null;
@@ -595,7 +597,9 @@ let bpage = null;
   await sleep(2000);
   const logPanel = await waitFor(async () => {
     const t = await js(page, `document.body.textContent`);
-    return /网页对象已存入变量/.test(t) && /元素对象已存入变量/.test(t) ? t : null;
+    // 必须等到整条流程跑完再抓：只等前两行会抓到「还在渲染中」的日志，
+    // 后面的「已获取（text）：登录」等行还没进 DOM，②③④⑤⑦ 就会假红（2026-09-27 实测到）
+    return /网页对象已存入变量/.test(t) && /元素对象已存入变量/.test(t) && /流程运行完成|流程运行失败/.test(t) ? t : null;
   }, 45000, 900);
   let body = logPanel || await js(page, `document.body.textContent`);
   check('① 日志：网页对象存进变量 {{pg}}', body.includes('网页对象已存入变量 {{pg}}'));
@@ -639,22 +643,45 @@ let bpage = null;
     const inUpdateMode = await waitFor(async () => (await pickerModalText(page)).includes('当前正在更新') ? true : null, 5000, 400);
     check('E1 弹窗进入「重拾更新」模式', !!inUpdateMode);
     // 弹窗里必须先选中一个页面：没选页面时「桌内拾取」只会弹提示，不注入拾取器（真机踩到过）
-    const pageSelRect = await inModal(page, `
-      const s = root.querySelector('.ant-select');
-      return s ? __t.rect(s.querySelector('.ant-select-selector') || s) : null;`);
-    if (pageSelRect) {
+    // 抽成函数：弹窗被误点关掉、重开之后还得重新选一次页面
+    const selectPageInModal = async () => {
+      const pageSelRect = await inModal(page, `
+        const s = root.querySelector('.ant-select');
+        return s ? __t.rect(s.querySelector('.ant-select-selector') || s) : null;`);
+      if (!pageSelRect) return false;
       await mouseClick(page, pageSelRect.x, pageSelRect.y);
       await sleep(700);
       const pgOpt = await waitFor(async () => {
         const opt = await js(page, `(() => {
-          const opts = Array.from(document.querySelectorAll('.ant-select-item-option'));
+          // 下拉必须真的展开才点：收起状态下点过去会落在遮罩上，把整个重拾弹窗关掉
+          const dd = document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+          if (!dd) return null;
+          const opts = Array.from(dd.querySelectorAll('.ant-select-item-option'));
           const first = opts.find(o => (o.textContent || '').includes('内置')) || opts[0];
           return first ? { text: (first.textContent || '').trim(), rect: __t.rect(first) } : null;
         })()`);
         return opt || null;
-      }, 3000, 400);
-      if (pgOpt) { await mouseClick(page, pgOpt.rect.x, pgOpt.rect.y); await sleep(500); }
+      }, 4000, 400);
+      if (!pgOpt) return false;
+      await mouseClick(page, pgOpt.rect.x, pgOpt.rect.y);
+      await sleep(500);
+      return true;
+    };
+    await selectPageInModal();
+
+    // 选页面那一下偶尔点飞（下拉刚好收起），误点落在遮罩上会把弹窗关掉 ——
+    // 关掉了就重开一次，否则后面只会看到「没有桌内拾取按钮」的一串连锁假红
+    let modalOpen = await waitFor(async () => (await pickerModalText(page)).includes('当前正在更新') ? true : null, 3000, 400);
+    if (!modalOpen) {
+      console.log('  · 重拾弹窗被误关（选页面那一下点飞了）→ 重新打开一次');
+      await mouseClick(page, updateBtn2.x, updateBtn2.y);
+      await waitFor(async () => (await pickerVisible(page)) ? true : null, 5000, 400);
+      modalOpen = await waitFor(async () => (await pickerModalText(page)).includes('当前正在更新') ? true : null, 5000, 400);
+      check('E1b 误关后重开重拾弹窗', !!modalOpen);
+      if (modalOpen) await selectPageInModal();   // 重开后要重新选页面，否则「桌内拾取」只弹提示、不注入
     }
+    const chosenPage = await js(page, `(() => { const el = document.querySelector('.ant-modal-wrap .ant-select-selection-item'); return el ? (el.textContent || '').trim() : ''; })()`);
+    check('E1c 弹窗里已选中目标页面', !!chosenPage, String(chosenPage).slice(0, 60));
 
     const armed = await armInPagePicker(webPort);
     if (check('E2 拾取器已注入到页面（__rpaPickerActive）', !!armed)) {
@@ -690,8 +717,11 @@ let bpage = null;
       const t = await js(page, `document.body.textContent`);
       return (t.match(/流程运行完成/g) || []).length > finishedBefore ? t : null;
     }, 45000, 900) || '';
-    const newResolutions = (body2.match(/→ #kw/g) || []).length;
-    check('E7 运行日志：多个组件改用更新后的 #kw 解析（≥2 次）', newResolutions >= 2, `出现 ${newResolutions} 次`);
+    // 给渲染一点沉降时间再数：完成标记进 DOM 和它前面的日志行进 DOM 可能差一拍
+    await sleep(1500);
+    const body2After = (await js(page, `document.body.textContent`)) || '';
+    const newResolutions = Math.max((body2.match(/→ #kw/g) || []).length, (body2After.match(/→ #kw/g) || []).length);
+    check('E7 运行日志：多个组件改用更新后的 #kw 解析（≥2 次）', newResolutions >= 2, `出现 ${newResolutions} 次；日志尾部: ${String(body2After).slice(-160)}`);
     const counts2 = await clickCounts(webPort);
     const total2 = counts2.reduce((n, c) => n + c.clicks, 0);
     check('E8 行为真的跟着变：点击目标已是输入框，按钮计数保持 0', total2 === 0, JSON.stringify(counts2));

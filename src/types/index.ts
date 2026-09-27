@@ -10,7 +10,7 @@ export interface ActivityDefinition {
   outputs: OutputSchema[];
 }
 
-export type ActivityCategory = 'browser' | 'desktop' | 'data' | 'flow' | 'file' | 'http' | 'image' | 'table' | 'system' | 'crypto' | 'mail' | 'db' | 'office';
+export type ActivityCategory = 'browser' | 'desktop' | 'data' | 'flow' | 'file' | 'http' | 'image' | 'table' | 'system' | 'crypto' | 'mail' | 'db' | 'office' | 'python';
 
 export interface PropertySchema {
   name: string;

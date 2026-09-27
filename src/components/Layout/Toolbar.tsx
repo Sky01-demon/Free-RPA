@@ -16,6 +16,7 @@ import {
   BugOutlined,
   ClockCircleOutlined,
   ApiOutlined,
+  CodeOutlined,
 } from '@ant-design/icons';
 import { useWorkflowStore } from '../../store/workflow-store';
 import { useUIStore } from '../../store/ui-store';
@@ -23,6 +24,7 @@ import { WorkflowEngine } from '../../engines/execution-engine';
 import { validateFlow } from '../../utils/flow-validator';
 import { recorder, RecordedEvent } from '../../engines/recorder';
 import SchedulerModal from '../Scheduler/SchedulerModal';
+import PythonEnvModal from '../Python/PythonEnvModal';
 
 const Toolbar: React.FC = () => {
   const workflow = useWorkflowStore(s => s.workflow);
@@ -49,6 +51,7 @@ const Toolbar: React.FC = () => {
 
   const [editing, setEditing] = useState(false);
   const [schedulerOpen, setSchedulerOpen] = useState(false);
+  const [pythonOpen, setPythonOpen] = useState(false);
   const engineRef = useRef<WorkflowEngine | null>(null);
   const isRecording = useUIStore(s => s.isRecording);
   const setIsRecording = useUIStore(s => s.setIsRecording);
@@ -599,6 +602,9 @@ const Toolbar: React.FC = () => {
         <Tooltip title="定时任务">
           <Button type="text" size="small" icon={<ClockCircleOutlined />} onClick={() => setSchedulerOpen(true)} style={{ color: '#aaa' }} />
         </Tooltip>
+        <Tooltip title="Python 环境：查解释器 / 看已装的包 / 一键装包 / 自定义模块目录">
+          <Button type="text" size="small" icon={<CodeOutlined />} onClick={() => setPythonOpen(true)} style={{ color: '#2f9e44' }} />
+        </Tooltip>
         <Tooltip title="推荐：启动内置 Chromium 拾取浏览器 —— 拾取插件随浏览器自动加载并生效，无需安装、无需手动确认，标签页同时成为「网页对象」">
           <Button size="small" type="primary" icon={<ApiOutlined />} onClick={() => handleLaunchBrowser('chromium')}>
             拾取浏览器（推荐）
@@ -636,6 +642,7 @@ const Toolbar: React.FC = () => {
         </div>
       </div>
       <SchedulerModal open={schedulerOpen} onClose={() => setSchedulerOpen(false)} />
+      <PythonEnvModal open={pythonOpen} onClose={() => setPythonOpen(false)} />
       <Modal
         open={exportOpen}
         title="导出为可运行 EXE"

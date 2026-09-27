@@ -15,7 +15,8 @@ const path = require('path');
 const os = require('os');
 const { spawn, execFileSync } = require('child_process');
 
-const EXE = process.env.FREE_RPA_EXE || 'D:/自制RPA/Free-RPA/Free-RPA.exe';
+// 统一入口：FREE_RPA_EXE 指定 → 用它；否则挑「仓库构建 / D 盘部署」里更新的那份（见 e2e-common.cjs）
+const EXE = require('./e2e-common.cjs').resolveExe();
 const PORT = 9421;
 // 导出目标：与安装目录同盘（硬链接路径）；验证完由脚本清掉
 const EXPORT_PARENT = process.env.FREE_RPA_EXPORT_DIR || 'D:/自制RPA-e2e';
@@ -311,7 +312,15 @@ const main = async () => {
       await sleep(250);
       // 流程一长，节点就在视口外了（点在窗口外等于什么都没点）——每次先自适应视图
       await js(page, `__t.fitView()`);
-      await sleep(400);
+      // 等视图动画停稳再量坐标：节点矩形连续两次测出来一致才算停（原来固定 sleep 400ms，
+      // 视图还在动画里时算出来的还是旧位置，点过去就是空的 —— 2026-09-27 实测到过一次）
+      let lastRect = null;
+      for (let k = 0; k < 12; k++) {
+        await sleep(150);
+        const r = await js(page, `(() => { const n = __t.nodeByLabel(${JSON.stringify(label)}); if (!n) return null; const b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(v => Math.round(v)).join(','); })()`);
+        if (r && r === lastRect) break;
+        lastRect = r;
+      }
       const pt = await js(page, `__t.nodeHeaderPoint(${JSON.stringify(label)})`);
       if (pt) await mouseClick(page, pt.x, pt.y);
       const landed = await waitFor(async () => {
@@ -329,8 +338,16 @@ const main = async () => {
   };
   const setFieldOn = async (nodeLabel, marker, pairs) => {
     if (!await selectNode(nodeLabel, marker, pairs.map(([key]) => key))) {
-      // 失败时把面板里实际存在的 label 带出来，别只留一句「没切换」
-      const diag = await js(page, `JSON.stringify(Array.from(document.querySelectorAll('label')).map(l => (l.textContent || '').trim()).slice(0, 20))`);
+      // 失败时把诊断带够：面板里有什么 label、画布上有哪些节点、有没有节点被选中、
+      // 点击坐标算出来是多少、窗口可不可见/有没有焦点（窗口被遮挡时渲染会被节流）。
+      const diag = await js(page, `JSON.stringify({
+        labels: Array.from(document.querySelectorAll('label')).map(l => (l.textContent || '').trim()).slice(0, 20),
+        nodes: __t.nodeLabels(),
+        selected: document.querySelectorAll('.react-flow__node.selected').length,
+        pt: __t.nodeHeaderPoint(${JSON.stringify(nodeLabel)}),
+        win: { w: innerWidth, h: innerHeight, vis: document.visibilityState, focused: document.hasFocus() },
+        tail: (document.body.textContent || '').replace(/\\s+/g, ' ').slice(-180),
+      })`);
       return { err: 'panel not switched', diag };
     }
     return await js(page, `(() => {

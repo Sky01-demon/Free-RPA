@@ -66,6 +66,7 @@ import { registerCryptoExecutors } from './crypto-executor';
 import { registerMailExecutors } from './mail-executor';
 import { registerDbExecutors } from './db-executor';
 import { registerOfficeExecutors } from './office-executor';
+import { registerPythonExecutors } from './python-executor';
 
 registerBrowserExecutors(registerExecutor);
 registerDesktopExecutors(registerExecutor);
@@ -80,3 +81,4 @@ registerCryptoExecutors(registerExecutor);
 registerMailExecutors(registerExecutor);
 registerDbExecutors(registerExecutor);
 registerOfficeExecutors(registerExecutor);
+registerPythonExecutors(registerExecutor);

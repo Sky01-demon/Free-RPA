@@ -23,6 +23,23 @@ npm run electron:build
 ```
 输出在 `release/` 目录
 
+## 🔑 插件签名私钥（克隆后必做一步）
+
+`build-assets/extension-key.pem` 是浏览器插件的 **CRX3 私有签名密钥**，已被 `.gitignore` 排除、**不在仓库里**
+（扩展 ID 由私钥派生，公开它等于让别人能冒充你的扩展 ID）。克隆后按两步补上，插件相关功能才能用：
+
+1. 生成一把自己的 key（已存在会拒绝覆盖，确认要换才加 `--force`）：
+   ```bash
+   node scripts/gen-extension-key.cjs
+   ```
+   它会打印扩展 ID，以及一行可直接粘贴的 `"key": "..."`。
+2. 把那一行填到 `browser-extension/manifest.json` 的 `key` 字段（必须与私钥同源，否则浏览器以
+   Invalid key 拒绝安装，桌面版也会直接报「插件签名私钥与 manifest.json 的 key 不匹配」）。
+   换过 key 后删掉旧的 `<用户数据目录>/plugin-host/key.pem` 与 `extension.crx`（旧 ID 的缓存）再重启应用。
+
+自检：`node scripts/check-extension-pkg.cjs`（核对 manifest.key ↔ 私钥 ↔ CRX ↔ 外部扩展注册表 ↔ 浏览器里真实装入状态）。
+自己生成的 key 会得到**与你自己的 key 对应**的扩展 ID，与作者机器上的 ID 不同属正常。
+
 ## 🔢 版本号
 
 版本号**只有一处来源**：`package.json` 的 `version`。
@@ -129,19 +146,22 @@ Chromium 会把「用户移除过」的扩展 ID 记进 `Preferences → extensi
 
 **开发自检：**
 ```bash
-npm run selftest                        # 562 项逻辑与端到端用例（含元素/网页对象传递、一键安装前提、插件服务路由、指令通道、组件回归、对话框、机器人导出、定时任务日志与重试决策、等待元素四态与存在判断、流程控制五件套、全部组件都有执行器）
-npm run audit                           # 组件体检：111 个组件逐个真实跑（含每个下拉选项分支），面板配置项 vs 执行器对齐
+npm run selftest                        # 644 项逻辑与端到端用例（含元素/网页对象传递、一键安装前提、插件服务路由、指令通道、组件回归、对话框、机器人导出、定时任务日志与重试决策、等待元素四态与存在判断、流程控制五件套、Python 参数翻译与结果解析、e2e 基建自检、全部组件都有执行器）
+npm run audit                           # 组件体检：116 个组件逐个真实跑（含每个下拉选项分支），面板配置项 vs 执行器对齐
 node scripts/check-extension-pkg.cjs    # 体检：扩展 ID / 签名私钥 / 注册表 / 浏览器装入状态
+# 真机 e2e 一律自动选「最新的那份打包版」（仓库 release/win-unpacked 与 D 盘部署里构建更新的）；
+# FREE_RPA_EXE 可指定别的；这份构建比仓库源码旧时会打横幅提醒 —— 别在旧构建上把绿当数
 node scripts/e2e-extension-install.cjs  # 真机：临时配置启动 Chrome/Edge，确认插件真的装上（自动清理）
 node scripts/e2e-extension-pick.cjs      # 真机：加载插件 → 桌面版发起拾取 → 点击页面元素 → 结果回到桌面版（CDP 加载）
 node scripts/e2e-extension-pick.cjs --mode=load-extension   # 同上，但走产品零点击路径（内置 Chromium 的 --load-extension）
-node scripts/e2e-element-object.cjs       # 真机：打包版里拾取元素→元素库引用→多组件共享点击/取数→「页面」下拉传递网页对象→「页面」留空自动跟随本次流程的对象→重拾后全部引用同步→相似元素组按「第几个」精确操作（默认 D 盘部署目录，FREE_RPA_EXE 可覆盖）
+node scripts/e2e-element-object.cjs       # 真机：打包版里拾取元素→元素库引用→多组件共享点击/取数→「页面」下拉传递网页对象→「页面」留空自动跟随本次流程的对象→重拾后全部引用同步→相似元素组按「第几个」精确操作（默认自动选最新构建，FREE_RPA_EXE 可覆盖）
 node scripts/e2e-plugin-menu.cjs          # 真机：工具栏「插件 ▾ → 检测安装状态 / 一键安装插件」到底给用户看了什么（11 项：必须逐浏览器如实回报，不允许笼统「已成功」）
 node scripts/e2e-dialogs-robot.cjs        # 真机：拖入三个对话框组件→弹窗真的出现→必填校验/真输入/下拉选择→变量回传进日志与提示；再导出便携 EXE 并 spawn 它跑一遍（退出码 0 + robot.log 落盘）
 node scripts/e2e-scheduler-runner.cjs     # 真机：建定时任务→立即运行→运行器窗口标题是任务名且真的可见→窗口里的对话框能弹并回传变量→跑完窗口自动关闭、结论回写编辑器日志；再查运行日志归档（越界读被拒）；再用坏流程验证失败重试到上限与自动停用；最后在界面上真点开「运行日志」与两个新开关
 node scripts/e2e-element-wait.cjs         # 真机：真实网页上验证 等待元素 四态（迟到→可见、被移除→不存在、变隐藏→消失）与「判断元素是否存在」的 if 分支；并验证「超时视为失败」真的让流程失败
 node scripts/e2e-flow-control.cjs         # 真机：遍历列表/跳出/继续/重试/主动抛错 五个流程控制组件的真实行为 + 画布出口文字
 node scripts/e2e-p1-automation.cjs        # 真机：进程管理真起真杀（tasklist 复核）、SQLite 落盘后用 sql.js 独立复读、PDF 用 pdf-lib 复核页数、Word 用 mammoth 读回、邮件经真实 SMTP 会话核对信封与附件、下载文件与下发字节逐字节一致
+node scripts/e2e-python.cjs               # 真机：真实 Python 解释器上跑「运行 Python / 调用自定义模块（模块名与 .py 文件路径）/ 装包（含含空格中文路径的 requirements.txt、坏 requirements 如实报错）/ 环境检查 / 工作目录与超时」，并验证「Python 环境」面板（探测、包列表、打开模块目录）
 ```
 
 ## 📋 功能列表
@@ -160,6 +180,7 @@ node scripts/e2e-p1-automation.cjs        # 真机：进程管理真起真杀（
 - 🗄️ 数据库（MySQL / PostgreSQL / SQL Server / SQLite：连接 → 执行 SQL → 断开；占位符统一写 `?`，查询返回行列表、增删改返回受影响行数）
 - 📄 办公文档（PDF 提取文本/合并/拆分；Word 读取/生成/转 PDF）
 - ⚙️ 进程管理（启动程序并可等待退出拿退出码、结束进程、获取进程列表）
+- 🐍 Python（运行自定义 .py 或内联代码、调用自定义模块里的函数/方法、pip 装包与卸载、环境检查；工具栏「Python 环境」面板可不拖组件就把环境与模块目录管起来）
 - 📥 下载文件（等页面下载事件并把文件存到指定位置；以分隔符结尾＝按网站建议的文件名存进目录）
 - 🖼️ 图像识别（截图、OCR、模板匹配）
 - 🎙️ 录制模式（录制鼠标键盘操作自动生成流程）
@@ -168,7 +189,7 @@ node scripts/e2e-p1-automation.cjs        # 真机：进程管理真起真杀（
 
 ## 🧪 组件能力说明（属性面板 → 实际行为）
 
-所有 111 个组件都经 `npm run audit` 逐个真实执行过（下拉选项每个分支都跑一遍）：**没有执行器 / 执行即抛错 / 面板填了却被无视的配置项 = 0**。
+所有 116 个组件都经 `npm run audit` 逐个真实执行过（下拉选项每个分支都跑一遍）：**没有执行器 / 执行即抛错 / 面板填了却被无视的配置项 = 0**。
 
 | 组件 | 说明 |
 | --- | --- |
@@ -242,6 +263,25 @@ node scripts/e2e-p1-automation.cjs        # 真机：进程管理真起真杀（
   - 运行器窗口被**手动**关闭视为用户终止，只记一次失败、不再自动重试（真崩溃才重试）。
 
 ## 📝 版本记录
+
+### v1.6.2
+- 修复：Python 子进程输出经管道分块到达时，多字节汉字可能被劈成两半产出乱码 → 改为流式 UTF-8 解码；输出超过 16MB 被截断时，结果里明确标注「已截断（只保留前 16MB）」，不再让人误以为拿到全部
+- 修复：**安装 Python 包** 的 requirements 路径含空格或引号时会被拆坏 → 先摘引号段，再整段按 `.txt` 路径识别
+- 修复：**运行 Python / 调用 Python 模块** 指定的工作目录不存在时改为明确报错（不再静默换目录，避免脚本在错误的位置执行）；**打开模块目录** 的失败判定改为严格比较
+- 修复：插件安装失败弹窗给出可执行动作：浏览器记着「装过又被移除」的扩展时，提示**重启对应浏览器后再装**（此前只说失败原因，没告诉用户下一步做什么）
+- 测试基建：8 个真机回归脚本统一由 `scripts/e2e-common.cjs` 解析「这次测哪份构建」——`FREE_RPA_EXE` 优先，否则在仓库 `release/win-unpacked` 与 D 盘部署里挑**构建更新**的那份，开跑前打印所用构建，构建比源码旧时打醒目横幅（旧构建的绿不作数）；自检新增元检查，防止「脚本失败却退出 0」的假绿；新增 `scripts/gen-extension-key.cjs`（克隆仓库后一条命令重建插件签名私钥）
+- 测试基建（二）：修复两个会让回归结果不可信/留残留的问题——① 拾取用例偶发「浏览器冷启动时插件 Service Worker 没起来」，表现为误导性的「插件未连接」，现在显式等 SW 就绪、必要时**受控重启一次浏览器**（日志写明，重试后仍失败照常判红；可用 `FREE_RPA_PICK_SIMULATE_COLDSTART=1` 验证重试路径）；② `killProfileProcesses` 原先用 PowerShell `-like` + 反斜杠转义，实测 13 个进程只匹 1 个，等于没杀（孤儿浏览器 + 临时目录删不掉的根因），改用字面量 `.Contains()` 并加空路径守卫；对话框用例的节点点击改为「等视图停稳再量坐标」，并在失败时输出节点/选中数/窗口可见性等完整诊断；③ 真实 Chrome 走 CDP 加载未打包插件时，偶发连插件的 Service Worker 都拉不起来（重启浏览器也救不回，同一批断言在 Playwright Chromium 上一向稳定），用例会明确**退回产品的「免启用拾取浏览器」路径重跑同一批断言**并在日志写明（退出码沿用子进程，不是静默放水）
+
+### v1.6.1
+- 新增 **🐍 Python 类别（5 个组件，共 116 个）**：
+  - **运行 Python**：跑 .py 脚本或内联代码，可传命令行参数（空格 / JSON 数组 / 带引号）、指定工作目录与模块目录、选解释器（自动探测 / py -3 / python / 自定义路径）、设超时（超时强杀整棵进程树）；stdout 是 JSON 时可自动解析成对象，结果变量存 `{stdout, stderr, exitCode, result, success}`
+  - **调用 Python 模块**：import 你的自定义模块（模块名或 .py 路径）并调用函数/类方法（支持 `类.方法`），位置参数与关键字参数都用 JSON 传，返回值自动转成变量；模块自己的 `print` 被重定向到 stderr，不会污染结果的 JSON 信封；报错把 `类型: 信息` 与堆栈都带回来（不算流程崩溃）
+  - **安装 Python 包**：pip install 第三方库，内置清华/阿里/腾讯/中科大镜像，可 `--upgrade`、可 `--user`，也可按 requirements.txt 安装；输出会解析出本次真正装了哪些包
+  - **检查 Python 环境**：探测版本/真实路径/可用性，可选跑一次 `pip list` 看已装包，并给出自定义模块目录
+  - **打开模块目录**：在资源管理器里打开应用的 `python-modules` 目录（往里面丢 `mylib.py`，任何 Python 组件里直接 `import mylib`）
+- 新增工具栏 **「Python 环境」面板**（不拖组件就能管环境）：解释器探测与切换（可直接选 python.exe）、已装包搜索/刷新/卸载、一键装包（镜像 + 升级 + 用户目录开关，pip 输出原样可见）、自定义模块目录一键打开/复制路径
+- 主进程新增 `electron/python-manager.ts`：解释器探测（PATH 里跳过 WindowsApps 应用商店别名，再扫常见安装目录）、子进程执行（`PYTHONUTF8`/`PYTHONIOENCODING=utf-8`，中文路径与中文输出都正常）、pip 安装/列表/卸载、自定义模块目录；机器人导出的便携 EXE 里同样可用（能力类 IPC 现在编辑器与机器人模式都会注册，此前只有编辑器模式注册）
+- 新增真机回归 `scripts/e2e-python.cjs`；自测补 54 项纯函数用例（镜像地址、包名解析、JSON 参数、stdout 信封解析、pip 参数与输出判据、商店别名过滤）
 
 ### v1.6.0
 - 新增 **16 个自动化组件**（共 111 个）：

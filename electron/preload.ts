@@ -158,6 +158,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     list: (nameFilter?: string) => ipcRenderer.invoke('process:list', nameFilter),
   },
 
+  // Python（自定义脚本 / 自定义模块 / pip 装包）
+  python: {
+    detect: (opts?: { interpreter?: string; interpreterPath?: string; refresh?: boolean }) => ipcRenderer.invoke('python:detect', opts),
+    run: (opts: any) => ipcRenderer.invoke('python:run', opts),
+    pipInstall: (opts: any) => ipcRenderer.invoke('python:pip-install', opts),
+    listPackages: (opts?: { interpreter?: string; interpreterPath?: string }) => ipcRenderer.invoke('python:pip-list', opts),
+    pipUninstall: (opts: any) => ipcRenderer.invoke('python:pip-uninstall', opts),
+    modulesDir: () => ipcRenderer.invoke('python:modules-dir'),
+    openModulesDir: () => ipcRenderer.invoke('python:open-modules-dir'),
+  },
+
   // 失败自动截图（流程报错时主进程截全屏留证）
   flow: {
     errorScreenshot: (nodeLabel?: string) => ipcRenderer.invoke('flow:error-screenshot', nodeLabel),

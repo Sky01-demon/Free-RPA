@@ -9,8 +9,8 @@ const net = require('net');
 const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
-// 默认用 D 盘部署目录的打包版；换机器/换目录时用 FREE_RPA_EXE 覆盖
-const EXE = process.env.FREE_RPA_EXE || 'D:/自制RPA/Free-RPA/Free-RPA.exe';
+// 统一入口：FREE_RPA_EXE 指定 → 用它；否则挑「仓库构建 / D 盘部署」里更新的那份（见 e2e-common.cjs）
+const EXE = require('./e2e-common.cjs').resolveExe();
 const PORT = 9421;
 
 let passed = 0, failed = 0;
@@ -193,6 +193,9 @@ let page = null;
   if (!await waitFor(async () => !(await portBusy(PORT)), 20000, 500)) throw new Error('残留实例');
   app = spawn(EXE, [`--remote-debugging-port=${PORT}`], { detached: true, stdio: 'ignore' });
   app.unref();
+  // 无论后面哪条路径退出（跑完 / 提前 return / 抛错）都要清干净：
+  // 残留实例会占住调试端口，还会锁住 release 目录让下一次构建失败（真被卡过）
+  process.on('exit', () => { try { execFileSync('taskkill', ['/IM', 'Free-RPA.exe', '/T', '/F'], { stdio: 'ignore' }); } catch { /* ignore */ } });
   const appTarget = await waitFor(async () => {
     try { const l = await getJson(`http://127.0.0.1:${PORT}/json/list`); return l.find(t => t.type === 'page' && /index\.html/.test(t.url || '')) || null; } catch { return null; }
   }, 45000);
@@ -230,10 +233,10 @@ let page = null;
   if (m2) {
     const t = String(m2);
     check('结果里说清了浏览器真实状态（不是笼统的"已成功"）', /装入|已装|可疑|置灰|非商店|启用|重启|阻止/.test(t));
-    check('给出了可用的下一步（免启用拾取浏览器 / 打开扩展页 / 其它按钮）', /免启用|拾取浏览器|扩展页|下一步|按钮/.test(t) || t.length > 0);
+    check('给出了可用的下一步（免启用拾取浏览器 / 打开扩展页 / 其它按钮）', /免启用|拾取浏览器|扩展页|下一步|按钮/.test(t));
   }
   await closeModal();
 
   console.log(`\n结果：${passed} 通过 / ${failed} 失败`);
-  process.exit(0);
+  process.exit(failed ? 1 : 0);
 })().catch(e => { console.error('异常', e); process.exit(2); });

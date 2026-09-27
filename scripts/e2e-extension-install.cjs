@@ -177,7 +177,10 @@ async function closeViaCdp(port) {
 }
 
 async function killProfileProcesses(profileDir) {
-  const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${profileDir.replace(/\\/g, '\\\\')}*' } | ForEach-Object { $_.ProcessId }`;
+  if (!profileDir || profileDir.length < 5) return [];   // 空路径会把整机进程全匹配进来，必须挡住
+  // 用 .Contains() 纯字面量匹配：以前写成 -like 并把反斜杠转义成 \\，而 PS 单引号里那是两个
+  // 字面反斜杠 —— 实测 13 个进程只匹得上 1 个，等于没杀（孤儿 Chrome / 临时目录删不掉的根因）
+  const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${String(profileDir).replace(/'/g, "''")}') } | ForEach-Object { $_.ProcessId }`;
   const out = await new Promise((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-Command', ps], { timeout: 30000, windowsHide: true },
       (e, o) => resolve(String(o || '')));

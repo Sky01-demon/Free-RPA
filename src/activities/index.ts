@@ -12,6 +12,7 @@ import { cryptoActivities } from './crypto';
 import { mailActivities } from './mail';
 import { dbActivities } from './db';
 import { officeActivities } from './office';
+import { pythonActivities } from './python';
 
 // Category display configuration
 export const categories: CategoryInfo[] = [
@@ -28,6 +29,7 @@ export const categories: CategoryInfo[] = [
   { key: 'mail', label: '📧 邮件', icon: 'MailOutlined', color: '#fa541c' },
   { key: 'db', label: '🗄️ 数据库', icon: 'DatabaseOutlined', color: '#2f54eb' },
   { key: 'office', label: '📄 办公文档', icon: 'FileWordOutlined', color: '#8231d3' },
+  { key: 'python', label: '🐍 Python', icon: 'CodeOutlined', color: '#2f9e44' },
 ];
 
 // All activities registry
@@ -48,6 +50,7 @@ export const allActivities: ActivityDefinition[] = [
   ...mailActivities,
   ...dbActivities,
   ...officeActivities,
+  ...pythonActivities,
 ];
 
 // Get activities by category

@@ -17,7 +17,9 @@ import { matchTemplate, findColorInPixels, parseColor } from '../src/utils/image
 import { parseDelimited } from '../src/engines/executors/file-executor';
 import { parseHeaders, applyQuery, encodeBody } from '../src/engines/executors/http-executor';
 import { extractWords, cropPixels, parseRegion } from '../src/engines/executors/image-executor';
-import { allActivities, getActivityByType } from '../src/activities';
+import { allActivities, getActivityByType, categories } from '../src/activities';
+import { resolveMirrorUrl, parsePackageSpecs, parseJsonInput, parseLastJsonOutput, parsePythonEnvelope, buildModuleRunnerScript } from '../src/engines/executors/python-executor';
+import { parsePythonVersion, splitPythonArgs, splitModuleDirs, buildPipInstallArgs, parsePipInstalled, parsePipListOutput, pipSucceeded, pathCandidates, runProcess } from '../electron/python-manager';
 import { applyElementRefs, resolveElementIndex, resolveSelectorRef } from '../src/engines/element-ref';
 import { insertListLoop } from '../src/utils/list-loop';
 import { readDefaultProfileState, clearExternalUninstallBlock, isUninstallBlocked, isOffStoreBlocked, describeDisableReasons } from '../electron/extension-state';
@@ -2657,11 +2659,212 @@ async function testComponentFixes() {
     {
       const defs: any[] = ['flow.forEach', 'flow.break', 'flow.continue', 'flow.retry', 'flow.throw'].map(t => getActivityByType(t));
       check('五个流程控制组件都已注册到面板', defs.every(d => !!d), JSON.stringify(defs.map(d => d?.label)));
-      check('组件总数 111（扩容是有意的，不是重复注册）', allActivities.length === 111, String(allActivities.length));
+      check('组件总数 116（扩容是有意的，不是重复注册）', allActivities.length === 116, String(allActivities.length));
       const rt: any = getActivityByType('flow.retry');
       check('重试面板：默认 3 次 / 间隔 3 秒 / 三个出口(try·done·catch)', (rt?.properties || []).some((p: any) => p.name === 'times' && p.defaultValue === 3) && (rt?.properties || []).some((p: any) => p.name === 'interval' && p.defaultValue === 3) && (rt?.outputs || []).map((o: any) => o.name).join(',') === 'try,done,catch', JSON.stringify((rt?.outputs || []).map((o: any) => o.name)));
       const fe: any = getActivityByType('flow.forEach');
       check('遍历面板：默认 item/idx、两个出口(loop·done)', (fe?.properties || []).some((p: any) => p.name === 'itemVariable' && p.defaultValue === 'item') && (fe?.properties || []).some((p: any) => p.name === 'indexVariable' && p.defaultValue === 'idx') && (fe?.outputs || []).map((o: any) => o.name).join(',') === 'loop,done', JSON.stringify((fe?.outputs || []).map((o: any) => o.name)));
+    }
+
+    console.log('\n[57] Python 组件：参数翻译与结果解析（纯逻辑）');
+    {
+      // —— 下载源 ——
+      check('内置镜像：清华源', resolveMirrorUrl('tsinghua', '') === 'https://pypi.tuna.tsinghua.edu.cn/simple');
+      check('官方源 = 不加 -i（返回空串）', resolveMirrorUrl('official', '') === '');
+      check('自定义镜像用填写的地址（自动去空格）', resolveMirrorUrl('custom', ' https://pypi.example.com/simple ') === 'https://pypi.example.com/simple');
+      check('选项缺失时退回清华源（不是无声无息）', resolveMirrorUrl('', '') === 'https://pypi.tuna.tsinghua.edu.cn/simple');
+      check('直接写网址也能用', resolveMirrorUrl('https://mirror.internal/simple', '') === 'https://mirror.internal/simple');
+
+      // —— 要安装的包 ——
+      const spec1 = parsePackageSpecs('requests, pandas\nnumpy');
+      check('包名：逗号/空格/换行都能拆', JSON.stringify(spec1.packages) === JSON.stringify(['requests', 'pandas', 'numpy']) && spec1.requirements === '', JSON.stringify(spec1));
+      const spec2 = parsePackageSpecs('D:\\py\\requirements.txt');
+      check('带 .txt 的当成 requirements.txt（不当包名）', spec2.requirements === 'D:\\py\\requirements.txt' && spec2.packages.length === 0, JSON.stringify(spec2));
+      check('版本约束原样保留', JSON.stringify(parsePackageSpecs('requests==2.31.0 pandas>=2').packages) === JSON.stringify(['requests==2.31.0', 'pandas>=2']));
+      check('重复包名去重', parsePackageSpecs('requests requests').packages.length === 1);
+      check('空输入不崩', parsePackageSpecs('').packages.length === 0 && parsePackageSpecs(undefined).packages.length === 0);
+      // requirements.txt 路径可能带空格/中文（Windows 上很常见）：不能被按空格拆成「包名 + 残路径」
+      const specQuoted = parsePackageSpecs('"D:\\我的 项目\\requirements.txt"');
+      check('requirements 路径：加引号时（含空格）原样保留',
+        specQuoted.requirements === 'D:\\我的 项目\\requirements.txt' && specQuoted.packages.length === 0, JSON.stringify(specQuoted));
+      const specBare = parsePackageSpecs('D:\\我的 项目\\requirements.txt');
+      check('requirements 路径：没加引号（以盘符开头、含空格）也整条认出',
+        specBare.requirements === 'D:\\我的 项目\\requirements.txt' && specBare.packages.length === 0, JSON.stringify(specBare));
+      const specMixPath = parsePackageSpecs('requests "D:\\我的 项目\\requirements.txt"');
+      check('requirements 路径：包名 + 带引号路径混写各就其位',
+        specMixPath.packages.join(',') === 'requests' && specMixPath.requirements === 'D:\\我的 项目\\requirements.txt', JSON.stringify(specMixPath));
+      const specMixKeep = parsePackageSpecs('requests requirements.txt');
+      check('requirements 路径：包名 + 裸文件名仍是老行为',
+        specMixKeep.packages.join(',') === 'requests' && specMixKeep.requirements === 'requirements.txt', JSON.stringify(specMixKeep));
+
+      // —— JSON 参数 ——
+      check('位置参数：JSON 数组原样用', JSON.stringify(parseJsonInput('[1,"a"]', 'array').value) === '[1,"a"]');
+      check('位置参数：单个值自动包成数组', JSON.stringify(parseJsonInput('42', 'array').value) === '[42]');
+      check('位置参数：留空 = []', JSON.stringify(parseJsonInput('', 'array').value) === '[]');
+      check('关键字参数：JSON 对象', JSON.stringify(parseJsonInput('{"debug":true}', 'object').value) === '{"debug":true}');
+      check('关键字参数写成数组时给提示（而不是静默吞掉）', !!parseJsonInput('[1]', 'object').error);
+      check('非法 JSON 给提示（流程不崩）', !!parseJsonInput('{bad json}', 'array').error, JSON.stringify(parseJsonInput('{bad json}', 'array')));
+
+      // —— stdout 解析 ——
+      check('stdout 取最后一段 JSON（前面有日志也行）', JSON.stringify(parseLastJsonOutput('日志行\n{"a":1}')?.value) === '{"a":1}');
+      check('stdout 里没有 JSON 时不算找到', parseLastJsonOutput('纯文本输出').found === false);
+      check('多行 JSON 整段也能解析', JSON.stringify(parseLastJsonOutput('{\n  "a": 1\n}')?.value) === '{"a":1}');
+
+      // —— 自定义模块结果信封 ——
+      const env1 = parsePythonEnvelope('用户自己 print 的一行\n{"ok": true, "result": {"n": 2}}\n');
+      check('结果信封：从后往前找到 ok 信封', env1?.ok === true && env1?.result?.n === 2, JSON.stringify(env1));
+      const env2 = parsePythonEnvelope('{"ok": false, "error": "ValueError: 炸了"}');
+      check('结果信封：失败带错误信息', env2?.ok === false && /ValueError/.test(String(env2?.error)));
+      check('没有信封时返回 null（不会假装成功）', parsePythonEnvelope('随便的输出') === null);
+
+      // —— 模块运行器脚本 ——
+      const runner = buildModuleRunnerScript();
+      check('运行器：参数从 stdin 读、结果打成 JSON 信封', runner.includes('sys.stdin.read()') && runner.includes('"ok": True'));
+      check('运行器：用户 print 被重定向到 stderr（不污染结果）', runner.includes('redirect_stdout(sys.stderr)'));
+      check('运行器：支持「类.方法」和 .py 文件路径', runner.includes('_resolve_function') && runner.includes('spec_from_file_location'));
+      check('运行器：工作目录也进 sys.path（模块放工作目录能用）', runner.includes('os.getcwd()'));
+      check('运行器：面板内容不进脚本（无插值、无 undefined）', !runner.includes('{{') && !runner.includes('undefined'));
+
+      // —— 面板定义 ——
+      const pyDefs: any[] = ['python.run', 'python.callModule', 'python.pipInstall', 'python.checkEnv', 'python.openModulesDir'].map(t => getActivityByType(t));
+      check('五个 Python 组件都已注册到面板', pyDefs.every(d => !!d), JSON.stringify(pyDefs.map(d => d?.label)));
+      check('Python 组件都挂在 python 类别下', pyDefs.every(d => d?.category === 'python'));
+      check('组件面板里有 Python 分组', categories.some(c => c.key === 'python'));
+      check('每个 Python 组件都有中文说明与输出', pyDefs.every(d => !!d?.description && (d?.outputs || []).length > 0));
+    }
+
+    console.log('\n[58] Python 主进程：解释器探测与 pip 参数（纯逻辑）');
+    {
+      check('版本号：py -3 --version', parsePythonVersion('Python 3.12.1') === '3.12.1');
+      check('版本号：只带次版本也行', parsePythonVersion('Python 3.11') === '3.11');
+      check('版本号：解析不了返回空串（不编造）', parsePythonVersion('not a python') === '');
+
+      check('命令行参数：空格拆分', JSON.stringify(splitPythonArgs('a b c')) === '["a","b","c"]');
+      check('命令行参数：引号里的空格不拆开', JSON.stringify(splitPythonArgs('"C:\\我的 目录\\a.txt" x')) === JSON.stringify(['C:\\我的 目录\\a.txt', 'x']), JSON.stringify(splitPythonArgs('"C:\\我的 目录\\a.txt" x')));
+      check('命令行参数：JSON 数组原样用', JSON.stringify(splitPythonArgs('["a","b"]')) === '["a","b"]');
+      check('命令行参数：JSON 数组里的非字符串也接', JSON.stringify(splitPythonArgs('[1,2]')) === '["1","2"]');
+      check('命令行参数：留空 = 空数组', splitPythonArgs('   ').length === 0);
+
+      check('模块目录：换行/分号都能拆、去掉引号', JSON.stringify(splitModuleDirs('D:\\py;E:\\lib\n"C:\\m"')) === JSON.stringify(['D:\\py', 'E:\\lib', 'C:\\m']), JSON.stringify(splitModuleDirs('D:\\py;E:\\lib\n"C:\\m"')));
+      check('模块目录：空输入不崩', splitModuleDirs(undefined).length === 0);
+
+      const pipArgs = buildPipInstallArgs({ packages: ['requests', 'pandas'], upgrade: true, userSite: true, mirrorUrl: 'https://x/simple' });
+      check('pip 参数：装包 + 升级 + 用户目录 + 镜像', pipArgs.join(' ') === '-m pip install --disable-pip-version-check --no-input --upgrade --user -i https://x/simple requests pandas', pipArgs.join(' '));
+      check('pip 参数：没给镜像就不加 -i', !buildPipInstallArgs({ packages: ['requests'] }).includes('-i'));
+      check('pip 参数：requirements.txt 走 -r', buildPipInstallArgs({ requirements: 'D:\\py\\requirements.txt' }).join(' ').includes('-r D:\\py\\requirements.txt'));
+      check('pip 参数：空包名被丢掉（不出空参数）', buildPipInstallArgs({ packages: ['', '  '] }).length === 5, JSON.stringify(buildPipInstallArgs({ packages: ['', '  '] })));
+
+      check('装包结果：解析 Successfully installed 的包列表', JSON.stringify(parsePipInstalled('Successfully installed requests-2.32.3 urllib3-2.2.1').installed) === '["requests-2.32.3","urllib3-2.2.1"]');
+      check('装包结果：已满足的条数单独计数', parsePipInstalled('Requirement already satisfied: requests\nRequirement already satisfied: pandas').alreadySatisfied === 2);
+      check('装包成功判据：退出码 0 且没有 ERROR', pipSucceeded(0, 'Successfully installed x-1.0') === true);
+      check('装包失败判据：找不到包算失败（哪怕退出码 0）', pipSucceeded(0, 'ERROR: Could not find a version that satisfies the requirement xxx') === false);
+      check('装包失败判据：非 0 退出码算失败', pipSucceeded(1, 'ok') === false);
+      check('pip list：JSON 格式解析', JSON.stringify(parsePipListOutput('[{"name":"requests","version":"2.32.3"}]')) === '[{"name":"requests","version":"2.32.3"}]');
+      check('pip list：老版本 freeze 文本兜底', JSON.stringify(parsePipListOutput('requests==2.32.3\npandas==2.2.0\n')) === '[{"name":"requests","version":"2.32.3"},{"name":"pandas","version":"2.2.0"}]');
+      check('pip list：空输出不崩', parsePipListOutput('').length === 0);
+
+      // —— 子进程收输出：分块解码与截断都要如实（真起 node 打印，不是模拟）——
+      const bigOut = await runProcess(process.execPath, ['-e', "process.stdout.write('汉'.repeat(200000))"], { timeoutMs: 60000 });
+      check('大段中文输出不被管道分块劈成乱码（StringDecoder）',
+        bigOut.stdout === '汉'.repeat(200000) && !bigOut.stdout.includes('\uFFFD'),
+        `len=${bigOut.stdout.length} 替换字符=${bigOut.stdout.includes('\uFFFD')}`);
+      const truncOut = await runProcess(process.execPath, ['-e', "process.stdout.write('x'.repeat(17 * 1024 * 1024))"], { timeoutMs: 60000 });
+      check('超过 16MB 的输出会截断、并如实写明（不假装拿到全部）',
+        truncOut.stdout.length <= 16 * 1024 * 1024 + 200 && /\[Free-RPA\] 输出超过 16MB，已截断/.test(truncOut.stdout) && truncOut.exitCode === 0,
+        `len=${truncOut.stdout.length}`);
+      const echoOut = await runProcess(process.execPath, ['-e', "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>process.stdout.write(s.toUpperCase()))"], { timeoutMs: 60000, stdin: '中文abc' });
+      check('stdin 传参走 UTF-8（「调用自定义模块」的 JSON 参数靠它）', echoOut.stdout === '中文ABC', JSON.stringify(echoOut.stdout));
+
+      // 应用商店别名（WindowsApps 里的 python.exe）跑起来会弹商店，探测时必须跳过
+      const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free-rpa-pypath-'));
+      try {
+        await fsp.mkdir(path.join(dir, 'Microsoft', 'WindowsApps'), { recursive: true });
+        await fsp.mkdir(path.join(dir, 'real'), { recursive: true });
+        await fsp.writeFile(path.join(dir, 'Microsoft', 'WindowsApps', 'python.exe'), '', 'utf-8');
+        await fsp.writeFile(path.join(dir, 'real', 'python.exe'), '', 'utf-8');
+        const found = pathCandidates('python', [path.join(dir, 'Microsoft', 'WindowsApps'), path.join(dir, 'real')].join(path.delimiter));
+        check('解释器候选：跳过 WindowsApps 商店别名，只认真实 python.exe', found.length === 1 && found[0] === path.join(dir, 'real', 'python.exe'), JSON.stringify(found));
+      } finally {
+        await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
+
+      // —— 管道两端都在：主进程注册 + preload 暴露 + 执行器 + 界面入口 ——
+      const pythonMgrSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'python-manager.ts'), 'utf-8');
+      const preloadSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'preload.ts'), 'utf-8');
+      const mainSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.ts'), 'utf-8');
+      const pythonExecSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'engines', 'executors', 'python-executor.ts'), 'utf-8');
+      const toolbarSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Layout', 'Toolbar.tsx'), 'utf-8');
+      const pythonModalSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Python', 'PythonEnvModal.tsx'), 'utf-8');
+      for (const ch of ['python:detect', 'python:run', 'python:pip-install', 'python:pip-list', 'python:pip-uninstall', 'python:modules-dir', 'python:open-modules-dir']) {
+        check(`通道 ${ch} 主进程注册 + preload 暴露`, pythonMgrSrc.includes(`'${ch}'`) && preloadSrc.includes(`invoke('${ch}'`), ch);
+      }
+      // 1 处定义 + 2 处调用（编辑器 createWindow / 机器人模式）
+      check('能力类 IPC 只注册一次，且编辑器与机器人模式都注册（导出的 EXE 里也能用）',
+        (mainSrc.match(/registerCapabilityIPC\(\)/g) || []).length >= 3 && mainSrc.includes('if (capabilityIpcRegistered) return;'));
+      check('执行器在缺桌面能力时降级提示而不是把流程带崩', pythonExecSrc.includes('需要 Electron 桌面版') && pythonExecSrc.includes("ctx.log('warn'"));
+      check('工具栏挂了「Python 环境」面板入口', toolbarSrc.includes('PythonEnvModal') && toolbarSrc.includes('setPythonOpen(true)'));
+      // 插件签名私钥不上传：别人克隆后要用 scripts/gen-extension-key.cjs 自己生成，
+      // 两边的扩展 ID 算法必须同源，否则生成的 key 会被应用自己的校验挡住。
+      const keyScriptSrc = fs.readFileSync(path.join(process.cwd(), 'scripts', 'gen-extension-key.cjs'), 'utf-8');
+      const mkSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.ts'), 'utf-8');
+      check('生成私钥的脚本与主进程用的是同一套扩展 ID 算法',
+        keyScriptSrc.includes("'abcdefghijklmnop'[parseInt(c, 16)]") && mkSrc.includes("'abcdefghijklmnop'[parseInt(c, 16)]"));
+      const readmeSrc = fs.readFileSync(path.join(process.cwd(), 'README.md'), 'utf-8');
+      check('README 写清了「克隆后要自己生成插件私钥」',
+        readmeSrc.includes('gen-extension-key.cjs') && readmeSrc.includes('插件签名私钥') && /不在仓库里/.test(readmeSrc));
+      check('Python 环境面板真的调 electronAPI.python.*（探测/装包/卸载/列表/模块目录）',
+        /electronAPI\?\.python/.test(pythonModalSrc) && pythonModalSrc.includes('pipInstall') && pythonModalSrc.includes('pipUninstall') && pythonModalSrc.includes('listPackages') && pythonModalSrc.includes('openModulesDir'));
+    }
+
+    console.log('\n[59] e2e 基建：打包版一律走统一入口 + 失败必须非零退出（复查抓到的「假绿 / 假通过」）');
+    {
+      const e2eCommon = require('./e2e-common.cjs');
+      const e2eDir = path.join(process.cwd(), 'scripts');
+      const suites = fs.readdirSync(e2eDir).filter((n) => /^e2e-.*\.cjs$/.test(n) && n !== 'e2e-common.cjs');
+      const suiteSrc = suites.map((n) => ({ n, src: fs.readFileSync(path.join(e2eDir, n), 'utf-8') }));
+      const exeSuites = suiteSrc.filter((s) => s.src.includes('FREE_RPA_EXE') || s.src.includes('resolveExe()'));
+      check('凡是要起打包版的 e2e 都从统一入口解析（不再各自写死可能陈旧的副本）',
+        exeSuites.length === 8 && exeSuites.every((s) => s.src.includes("require('./e2e-common.cjs').resolveExe()")),
+        `走统一入口 ${exeSuites.filter((s) => s.src.includes("require('./e2e-common.cjs').resolveExe()")).length}/${exeSuites.length} 个`);
+      check('没有任何套件还写死 D 盘旧路径（那是「测到旧构建还全绿」的源头）',
+        suiteSrc.every((s) => !/D:\/自制RPA\/Free-RPA/.test(s.src)),
+        suiteSrc.filter((s) => /D:\/自制RPA\/Free-RPA/.test(s.src)).map((s) => s.n).join(','));
+      const exitOk = (src: string) => !/process\.exit\(0\)/.test(src) && !/process\.exitCode\s*=\s*0\b/.test(src)
+        && (/failed \? 1 : 0/.test(src) || /failed === 0 \? 0 : 1/.test(src) || /exitCode = code/.test(src));
+      const badExit = suiteSrc.filter((s) => !exitOk(s.src));
+      check('每个 e2e 套件失败时都以非零码退出（否则串行脚本 / CI 会把失败当成功）',
+        badExit.length === 0, badExit.map((s) => s.n).join(','));
+      const exeSpawning = suiteSrc.filter((s) => s.src.includes("require('./e2e-common.cjs').resolveExe()"));
+      const noCleanup = exeSpawning.filter((s) => ((s.src.match(/'\/IM', 'Free-RPA\.exe'/g) || []).length < 2) && !/process\.on\('exit'/.test(s.src));
+      check('起打包版的 e2e 跑完会清残留实例（≥2 处 taskkill 或 exit 钩子），不把进程留给下一套件',
+        noCleanup.length === 0, noCleanup.map((s) => s.n).join(','));
+
+      // 「选哪份构建」的逻辑：构建时间看 resources/app.asar（exe 自身时间戳会被搬运/杀软改掉）
+      const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free-rpa-e2e-exe-'));
+      try {
+        const base = Math.floor(Date.now() / 1000) - 7200;
+        const mkBuild = async (name: string, exeSec: number, asarSec: number) => {
+          const root = path.join(dir, name);
+          await fsp.mkdir(path.join(root, 'resources'), { recursive: true });
+          await fsp.writeFile(path.join(root, 'Free-RPA.exe'), '');
+          await fsp.writeFile(path.join(root, 'resources', 'app.asar'), '');
+          await fsp.utimes(path.join(root, 'Free-RPA.exe'), exeSec, exeSec);
+          await fsp.utimes(path.join(root, 'resources', 'app.asar'), asarSec, asarSec);
+          return path.join(root, 'Free-RPA.exe');
+        };
+        const oldExe = await mkBuild('old', base + 1800, base); // 旧构建：exe 文件时间反而更新（拷贝/杀软改过时间戳）
+        const newExe = await mkBuild('new', base + 60, base + 3600); // 新构建：asar 更晚
+        check('构建时间以 resources/app.asar 为准（exe 自身时间戳会被搬运改掉）',
+          Math.round(e2eCommon.buildTime(oldExe)) === base * 1000, String(e2eCommon.buildTime(oldExe)));
+        check('自动挑「构建更新」的那份，而不是文件时间戳更新的 / 顺序靠前的',
+          e2eCommon.chooseFreshest([oldExe, newExe]) === newExe && e2eCommon.chooseFreshest([newExe, oldExe]) === newExe);
+        check('两份都不存在 → 返回 null（由调用方报错，不静默跑空）',
+          e2eCommon.chooseFreshest([path.join(dir, 'nope', 'Free-RPA.exe')]) === null);
+        const picked = e2eCommon.resolveExe(() => {});
+        check('默认解析出的打包版真实存在（解析不到会明确报错）', !!picked && fs.existsSync(picked), picked);
+      } finally {
+        await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
     }
   }
 }

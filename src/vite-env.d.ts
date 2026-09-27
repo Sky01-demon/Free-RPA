@@ -68,6 +68,16 @@ interface Window {
     startExtensionPick: (hintUrl?: string) => Promise<{ ok: boolean; error?: string; data?: any; mode?: string }>;
     pickReady: (hintUrl?: string) => Promise<{ ok: boolean; error?: string; data?: any; mode?: 'own-browser' | 'managed-browser'; steps?: any[]; pageId?: string }>;
     onExtensionPick: (callback: (info: any) => void) => () => void;
+    // Python（运行自定义脚本/模块、pip 装包）
+    python?: {
+      detect: (opts?: { interpreter?: string; interpreterPath?: string; refresh?: boolean }) => Promise<{ ok: boolean; version: string; label: string; realPath: string; error?: string }>;
+      run: (opts: any) => Promise<any>;
+      pipInstall: (opts: any) => Promise<any>;
+      listPackages: (opts?: { interpreter?: string; interpreterPath?: string }) => Promise<any>;
+      pipUninstall: (opts: any) => Promise<any>;
+      modulesDir: () => Promise<{ dir: string }>;
+      openModulesDir: () => Promise<{ dir: string; ok: boolean; error?: string }>;
+    };
     onLog: (callback: (message: string) => void) => () => void;
   };
 }
