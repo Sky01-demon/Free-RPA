@@ -115,8 +115,8 @@ const DialogHost: React.FC = () => {
     <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 3000, display: 'flex', flexDirection: 'column', gap: 8, pointerEvents: 'none' }}>
       {toasts.map((t) => (
         <div key={t.id} style={{
-          background: '#252526', borderLeft: `3px solid ${TOAST_COLORS[t.type] || '#1677ff'}`, borderRadius: 4,
-          padding: '8px 12px', color: '#ddd', maxWidth: 380, fontSize: 13, whiteSpace: 'pre-wrap',
+          background: 'var(--bg-elevated)', borderLeft: `3px solid ${TOAST_COLORS[t.type] || '#1677ff'}`, borderRadius: 4,
+          padding: '8px 12px', color: 'var(--text-1)', maxWidth: 380, fontSize: 13, whiteSpace: 'pre-wrap',
           boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
         }}>{t.message}</div>
       ))}
@@ -140,7 +140,7 @@ const DialogHost: React.FC = () => {
       destroyOnClose
       zIndex={2000}
     >
-      {request.message ? <div className="mb-2 text-xs" style={{ color: '#aaa', whiteSpace: 'pre-wrap' }}>{request.message}</div> : null}
+      {request.message ? <div className="mb-2 text-xs" style={{ color: 'var(--text-3)', whiteSpace: 'pre-wrap' }}>{request.message}</div> : null}
 
       {request.kind === 'input' && (
         request.inputType === 'textarea'
@@ -162,7 +162,7 @@ const DialogHost: React.FC = () => {
         <div className="flex flex-col gap-2">
           {(request.fields || []).map((field) => (
             <div key={field.label}>
-              <div className="text-xs mb-1" style={{ color: '#999' }}>
+              <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>
                 {field.label}{field.required ? <span style={{ color: '#ff4d4f' }}> *</span> : null}
               </div>
               {fieldControl(field)}

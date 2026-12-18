@@ -113,6 +113,30 @@ function coerce(value: any, varType: string): { value: any; error?: string } {
   }
 }
 
+/** {{对象.字段}} / {{列表[0]}} 这类点/下标路径在运行时变量表上取值（找不到 found=false） */
+function resolveRuntimePath(vars: Record<string, any>, rawPath: string): { found: boolean; value: any } {
+  const path = String(rawPath ?? '').trim();
+  if (!path) return { found: false, value: undefined };
+  const keys: string[] = [];
+  for (const segment of path.split('.')) {
+    if (!segment) continue;
+    const head = /^[^[\]]*/.exec(segment)?.[0] || '';
+    if (head) keys.push(head);
+    for (const bracket of segment.match(/\[[^\]]*\]/g) || []) {
+      keys.push(bracket.slice(1, -1).trim().replace(/^['"]|['"]$/g, ''));
+    }
+  }
+  if (!keys.length || !(keys[0] in vars)) return { found: false, value: undefined };
+  let cur: any = vars[keys[0]];
+  for (let i = 1; i < keys.length; i++) {
+    if (cur === null || cur === undefined) return { found: false, value: undefined };
+    const next = cur[keys[i]];
+    if (next === undefined) return { found: false, value: undefined };
+    cur = next;
+  }
+  return { found: true, value: cur };
+}
+
 /** 支持 a.b[0].c / a[0][1] 形式的路径取值 */
 export function resolveJsonPath(root: any, path: string): any {
   if (!path) return root;
@@ -159,7 +183,31 @@ export function registerDataExecutors(register: RegisterFn) {
     // 表达式求值（整串就是表达式时按 JS 语义计算，失败则保留原字符串）
     let resolvedValue: any = value;
     try {
-      const expr = String(value ?? '');
+      let expr = String(value ?? '');
+      // 整串含 {{...}} 的先把引用还原成纯值/表达式（如 "{{total}} + 10" → "25 + 10"、
+      // "{{http_get_body}}" → 对象本体），否则 new Function 把它当非法 JS 抛弃，变量里存出一串 "{{...}}" 文本。
+      const usesBraces = expr.includes('{{') && expr.includes('}}');
+      if (usesBraces) {
+        const vars: Record<string, any> = ctx.variables;
+        // 路径整体若是合法 JS 表达式（{{i + 1}}），按表达式求值并把结果序列化回文本
+        expr = expr.replace(/\{\{([^{}]+)\}\}/g, (_, raw) => {
+          const inner = String(raw).trim();
+          try {
+            const pathNames = Object.keys(vars);
+            const pathFn = new Function(...pathNames, `return (${inner})`);
+            const v = pathFn(...pathNames.map(k => vars[k]));
+            return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v);
+          } catch {
+            // 不是 JS 表达式（如 {{列表.0}} / {{对象.字段}}）→ 点/下标路径取值
+            const { found, value: pathValue } = resolveRuntimePath(vars, inner);
+            if (found) {
+              return typeof pathValue === 'object' && pathValue !== null ? JSON.stringify(pathValue) : String(pathValue);
+            }
+            ctx.log('warn', `⚠️ 引用了未定义的变量: ${inner}（按原样保留）`);
+            return `{{${inner}}}`;
+          }
+        });
+      }
       if (expr.trim()) {
         const varNames = Object.keys(ctx.variables);
         const fn = new Function(...varNames, `return (${expr})`);
@@ -173,6 +221,10 @@ export function registerDataExecutors(register: RegisterFn) {
       const typed = coerce(resolvedValue, varType);
       if (typed.error) ctx.log('warn', `⚠️ ${typed.error}（已按 ${JSON.stringify(resolvedValue)} 原值保存）`);
       else resolvedValue = typed.value;
+    } else if (typeof resolvedValue === 'string' && /^-?\d+(\.\d+)?$/.test(resolvedValue.trim()) && resolvedValue.trim() !== '') {
+      // 自动检测：纯数字文本转成数字（老流程 value="100" 不再存出字符串);
+      // 文本 "007"/长编码这类仍可能被误转 —— 显式需要文本时在面板上选「字符串」类型）
+      try { resolvedValue = Number(resolvedValue.trim()); } catch { /* 保持原样 */ }
     }
 
     ctx.setVariable(name, resolvedValue);

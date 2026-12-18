@@ -14,6 +14,17 @@
 const fs = require('fs');
 const path = require('path');
 
+// 有些终端（IDE / 代理工具起的 shell）PATH 里没有 System32：各套件开头和结尾的
+// `taskkill /IM Free-RPA.exe` 按名字找不到（ENOENT），又被 try/catch 静默吞掉 ——
+// 残留实例清不掉，下一套件就卡在「端口被占」，跑完还会把窗口留在桌面上。
+// 所有套件都会先 require 这个文件，所以在这里把 System32 补进本进程的 PATH，各套件自己不用改。
+(() => {
+  if (process.platform !== 'win32') return;
+  const sys32 = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32').replace(/[\\/]+$/, '').toLowerCase();
+  const dirs = String(process.env.PATH || '').split(';').map((d) => d.replace(/^"|"$/g, '').replace(/[\\/]+$/, '').toLowerCase());
+  if (!dirs.includes(sys32)) process.env.PATH = `${sys32};${process.env.PATH || ''}`;
+})();
+
 const ROOT = path.join(__dirname, '..');
 /** 历史部署目录（早期 e2e 的默认值，现在只是候选之一） */
 const LEGACY_EXE = 'D:/自制RPA/Free-RPA/Free-RPA.exe';

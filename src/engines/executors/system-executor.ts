@@ -284,16 +284,26 @@ export function registerSystemExecutors(register: RegisterFn) {
     const message = ctx.config.message;
     const body = message === undefined || message === null ? '' : String(message);
     const api = getApi();
+    const finalTitle = title === undefined ? 'Free-RPA' : String(title);
     if (!api?.notify) {
-      ctx.log('warn', `⚠️ 系统通知需要 Electron 桌面版；内容：${body}`);
+      // 没有桌面能力时不要静默丢通知：有界面就退化成界面气泡，至少让用户看到
+      const fallback = pushToast('info', body ? `${finalTitle}：${body}` : finalTitle, 4);
+      ctx.log(
+        fallback ? 'warn' : 'warn',
+        fallback
+          ? `ℹ️ 系统通知需要 Electron 桌面版，已改用界面提示：${body.slice(0, 60)}`
+          : `⚠️ 系统通知需要 Electron 桌面版；内容：${body}`,
+      );
       return { sent: false, error: '需要 Electron 桌面版' };
     }
     try {
-      await api.notify({ title: title === undefined ? 'Free-RPA' : String(title), message: body });
+      await api.notify({ title: finalTitle, message: body });
       ctx.log('success', '✅ 已发送系统通知');
       return { sent: true };
     } catch (err: any) {
-      ctx.log('warn', `⚠️ 系统通知发送失败：${err.message}`);
+      // 主进程发送失败（通知权限被关等）时同样退化为界面提示，别让用户以为已经提醒过了
+      const fallback = pushToast('warning', `${finalTitle}：${body}`, 6);
+      ctx.log('warn', `⚠️ 系统通知发送失败：${err.message}${fallback ? '（已改用界面提示）' : ''}`);
       return { sent: false, error: err.message };
     }
   });

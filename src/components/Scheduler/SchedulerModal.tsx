@@ -65,7 +65,7 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
   if (!api) {
     return (
       <Modal title="⏰ 定时任务" open={open} onCancel={onClose} footer={null} width={680}>
-        <div className="p-4 text-sm" style={{ color: '#999' }}>
+        <div className="p-4 text-sm" style={{ color: 'var(--text-3)' }}>
           定时任务需要在 Electron 桌面版中使用（npm run electron:dev 或打包后的 exe）。
         </div>
       </Modal>
@@ -184,7 +184,7 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
 
   return (
     <Modal
-      title={<span style={{ color: '#ccc' }}>⏰ 定时任务</span>}
+      title={<span style={{ color: 'var(--text-1)' }}>⏰ 定时任务</span>}
       open={open}
       onCancel={onClose}
       footer={null}
@@ -197,15 +197,15 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
             新建定时任务
           </Button>
           {tasks.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: '#666', fontSize: 12 }}>暂无定时任务。先在画布保存流程（.rpa.json），再新建定时任务指向该文件。</span>} />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: 'var(--text-4)', fontSize: 12 }}>暂无定时任务。先在画布保存流程（.rpa.json），再新建定时任务指向该文件。</span>} />
           ) : (
             <div className="flex flex-col gap-2">
               {tasks.map(t => (
-                <div key={t.id} className="flex items-center gap-3 p-2" style={{ background: '#252526', border: '1px solid #3e3e42', borderRadius: 4 }}>
+                <div key={t.id} className="flex items-center gap-3 p-2" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)', borderRadius: 4 }}>
                   <Switch size="small" checked={t.enabled} onChange={(v) => handleToggle(t.id, v)} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm" style={{ color: '#ccc' }}>{t.name}</span>
+                      <span className="text-sm" style={{ color: 'var(--text-1)' }}>{t.name}</span>
                       <span className="text-xs px-1.5 rounded" style={{ background: '#1677ff22', color: '#1677ff' }}>{describeTask(t)}</span>
                       {(t.retryTimes || 0) > 0 && (
                         <span className="text-xs px-1.5 rounded" style={{ background: '#faad1422', color: '#faad14' }}>失败重试 {t.retryTimes} 次</span>
@@ -216,7 +216,7 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
                         </span>
                       )}
                     </div>
-                    <div className="text-xs truncate" style={{ color: '#777' }} title={t.workflowPath}>
+                    <div className="text-xs truncate" style={{ color: 'var(--text-4)' }} title={t.workflowPath}>
                       📄 {t.workflowPath.split(/[\\/]/).pop()}
                       {t.lastRun && (
                         <span style={{ color: t.lastRun.success ? '#52c41a' : '#ff4d4f' }}>
@@ -236,7 +236,7 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
           )}
 
           <Modal
-            title={<span style={{ color: '#ccc' }}>运行日志 · {logsFor?.name}</span>}
+            title={<span style={{ color: 'var(--text-1)' }}>运行日志 · {logsFor?.name}</span>}
             open={!!logsFor}
             onCancel={() => setLogsFor(null)}
             footer={null}
@@ -244,7 +244,7 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
             styles={{ body: { maxHeight: '72vh', overflowY: 'auto' } }}
           >
             <div className="flex items-center gap-2 mb-2">
-              <span className="text-xs truncate" style={{ color: '#777' }} title={logDir}>日志目录: {logDir}</span>
+              <span className="text-xs truncate" style={{ color: 'var(--text-4)' }} title={logDir}>日志目录: {logDir}</span>
               <div className="flex-1" />
               <Button size="small" loading={logLoading} onClick={() => logsFor && loadLogs(logsFor.id)}>刷新</Button>
               <Button size="small" onClick={() => logsFor && api.revealLogs(logsFor.id)}>打开文件夹</Button>
@@ -253,36 +253,36 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
               </Popconfirm>
             </div>
             {runs.length === 0 ? (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: '#666', fontSize: 12 }}>还没有运行记录。跑一次（定时触发或点「立即运行」）就会在这里留档。</span>} />
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: 'var(--text-4)', fontSize: 12 }}>还没有运行记录。跑一次（定时触发或点「立即运行」）就会在这里留档。</span>} />
             ) : (
               <div className="flex flex-col gap-1">
                 {runs.map(r => (
                   <div
                     key={r.file}
                     className="flex items-center gap-2 px-2 py-1 cursor-pointer"
-                    style={{ background: viewRun?.name === r.file ? '#17395c' : '#252526', border: '1px solid #3e3e42', borderRadius: 4 }}
+                    style={{ background: viewRun?.name === r.file ? 'var(--accent-soft)' : 'var(--bg-elevated)', border: '1px solid var(--border-strong)', borderRadius: 4 }}
                     onClick={() => openRunFile(r.file)}
                     title={r.file}
                   >
                     <span style={{ color: r.success === undefined ? '#faad14' : r.success ? '#52c41a' : '#ff4d4f' }}>
                       {r.success === undefined ? '●' : r.success ? '✓' : '✗'}
                     </span>
-                    <span className="text-xs" style={{ color: '#ccc' }}>{fmtTime(r.startedAt)}</span>
+                    <span className="text-xs" style={{ color: 'var(--text-1)' }}>{fmtTime(r.startedAt)}</span>
                     {r.totalAttempts > 1 && (
                       <span className="text-xs" style={{ color: '#1677ff' }}>第 {r.attempt}/{r.totalAttempts} 次</span>
                     )}
-                    <span className="text-xs flex-1 truncate" style={{ color: '#888' }}>
+                    <span className="text-xs flex-1 truncate" style={{ color: 'var(--text-3)' }}>
                       {r.message || (r.endedAt ? '' : '运行中…')}
                     </span>
-                    <span className="text-xs" style={{ color: '#666' }}>{runSeconds(r)}</span>
+                    <span className="text-xs" style={{ color: 'var(--text-4)' }}>{runSeconds(r)}</span>
                   </div>
                 ))}
               </div>
             )}
             {viewRun && (
               <div className="mt-3">
-                <div className="text-xs mb-1" style={{ color: '#999' }}>{viewRun.name}</div>
-                <pre style={{ background: '#1e1e1e', color: '#ccc', border: '1px solid #3e3e42', borderRadius: 4, padding: 8, maxHeight: '40vh', overflow: 'auto', fontSize: 11, whiteSpace: 'pre-wrap', margin: 0 }}>
+                <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>{viewRun.name}</div>
+                <pre style={{ background: 'var(--bg-panel)', color: 'var(--text-1)', border: '1px solid var(--border-strong)', borderRadius: 4, padding: 8, maxHeight: '40vh', overflow: 'auto', fontSize: 11, whiteSpace: 'pre-wrap', margin: 0 }}>
                   {viewRun.error ? `读取失败: ${viewRun.error}` : (viewRun.content || '（空）')}
                 </pre>
               </div>
@@ -292,22 +292,22 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
       ) : (
         <div className="flex flex-col gap-3">
           <div>
-            <div className="text-xs mb-1" style={{ color: '#999' }}>任务名称</div>
+            <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>任务名称</div>
             <Input size="small" value={editing.name || ''} onChange={e => setField('name', e.target.value)}
-              style={{ background: '#3c3c3c', borderColor: '#555', color: '#ccc' }} />
+              style={{ background: 'var(--bg-hover)', borderColor: 'var(--text-4)', color: 'var(--text-1)' }} />
           </div>
 
           <div>
-            <div className="text-xs mb-1" style={{ color: '#999' }}>流程文件（.rpa.json）</div>
+            <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>流程文件（.rpa.json）</div>
             <div className="flex gap-2">
               <Input size="small" readOnly value={editing.workflowPath || ''} placeholder="点击右侧按钮选择流程文件"
-                style={{ flex: 1, background: '#3c3c3c', borderColor: '#555', color: '#aaa', fontSize: 11 }} />
+                style={{ flex: 1, background: 'var(--bg-hover)', borderColor: 'var(--text-4)', color: 'var(--text-3)', fontSize: 11 }} />
               <Button size="small" icon={<FolderOpenOutlined />} onClick={handlePickFile}>选择文件</Button>
             </div>
           </div>
 
           <div>
-            <div className="text-xs mb-1" style={{ color: '#999' }}>触发方式</div>
+            <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>触发方式</div>
             <Select size="small" style={{ width: '100%' }} value={editing.type || 'daily'}
               onChange={v => setField('type', v)}
               options={Object.entries(typeLabels).map(([value, label]) => ({ value, label }))} />
@@ -317,12 +317,12 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
             <div className="flex gap-2">
               {editing.type === 'weekly' && (
                 <div className="flex-1">
-                  <div className="text-xs mb-1" style={{ color: '#999' }}>星期</div>
+                  <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>星期</div>
                   <Select size="small" style={{ width: '100%' }} value={editing.weekday ?? 1} onChange={v => setField('weekday', v)} options={weekOptions} />
                 </div>
               )}
               <div className="flex-1">
-                <div className="text-xs mb-1" style={{ color: '#999' }}>触发时间</div>
+                <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>触发时间</div>
                 <TimePicker size="small" style={{ width: '100%' }} format="HH:mm"
                   value={editing.time ? dayjs(editing.time, 'HH:mm') : dayjs('09:00', 'HH:mm')}
                   onChange={(t: Dayjs | null) => setField('time', t ? t.format('HH:mm') : undefined)} />
@@ -332,14 +332,14 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
 
           {editing.type === 'interval' && (
             <div>
-              <div className="text-xs mb-1" style={{ color: '#999' }}>间隔（分钟，应用保持运行时生效）</div>
+              <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>间隔（分钟，应用保持运行时生效）</div>
               <InputNumber size="small" min={1} max={10080} style={{ width: '100%' }} value={editing.minutes ?? 30} onChange={v => setField('minutes', v)} />
             </div>
           )}
 
           {editing.type === 'once' && (
             <div>
-              <div className="text-xs mb-1" style={{ color: '#999' }}>触发时间</div>
+              <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>触发时间</div>
               <DatePicker size="small" showTime={{ format: 'HH:mm' }} format="YYYY-MM-DD HH:mm" style={{ width: '100%' }}
                 value={editing.fireAt ? dayjs(editing.fireAt) : undefined}
                 onChange={(d: Dayjs | null) => setField('fireAt', d ? d.toISOString() : undefined)} />
@@ -348,22 +348,22 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
 
           {editing.type === 'cron' && (
             <div>
-              <div className="text-xs mb-1" style={{ color: '#999' }}>Cron 表达式（分 时 日 月 周，如 0 9 * * 1-5）</div>
+              <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>Cron 表达式（分 时 日 月 周，如 0 9 * * 1-5）</div>
               <Input size="small" value={editing.cron || ''} onChange={e => setField('cron', e.target.value)} placeholder="0 9 * * 1-5"
-                style={{ background: '#3c3c3c', borderColor: '#555', color: '#ccc', fontFamily: 'monospace' }} />
+                style={{ background: 'var(--bg-hover)', borderColor: 'var(--text-4)', color: 'var(--text-1)', fontFamily: 'monospace' }} />
             </div>
           )}
 
-          <div style={{ borderTop: '1px solid #3e3e42', paddingTop: 10 }} className="flex flex-col gap-3">
+          <div style={{ borderTop: '1px solid var(--border-strong)', paddingTop: 10 }} className="flex flex-col gap-3">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs" style={{ color: '#999' }}>失败后自动重试</span>
+              <span className="text-xs" style={{ color: 'var(--text-3)' }}>失败后自动重试</span>
               <Switch size="small" checked={(editing.retryTimes || 0) > 0}
                 onChange={v => setField('retryTimes', v ? (editing.retryTimes || 1) : 0)} />
               {(editing.retryTimes || 0) > 0 && (
                 <>
                   <InputNumber size="small" min={1} max={10} value={editing.retryTimes || 1}
                     onChange={v => setField('retryTimes', Number(v) || 1)} addonAfter="次" style={{ width: 110 }} />
-                  <span className="text-xs" style={{ color: '#999' }}>间隔</span>
+                  <span className="text-xs" style={{ color: 'var(--text-3)' }}>间隔</span>
                   <InputNumber size="small" min={1} max={3600} value={editing.retryIntervalSeconds ?? 30}
                     onChange={v => setField('retryIntervalSeconds', Number(v) || 30)} addonAfter="秒" style={{ width: 120 }} />
                 </>
@@ -371,24 +371,24 @@ const SchedulerModal: React.FC<SchedulerModalProps> = ({ open, onClose }) => {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs" style={{ color: '#999' }}>连续失败后自动停用</span>
+              <span className="text-xs" style={{ color: 'var(--text-3)' }}>连续失败后自动停用</span>
               <Switch size="small" checked={(editing.disableAfterFailures || 0) > 0}
                 onChange={v => setField('disableAfterFailures', v ? (editing.disableAfterFailures || 3) : 0)} />
               {(editing.disableAfterFailures || 0) > 0 && (
                 <>
-                  <span className="text-xs" style={{ color: '#999' }}>阈值</span>
+                  <span className="text-xs" style={{ color: 'var(--text-3)' }}>阈值</span>
                   <InputNumber size="small" min={1} max={999} value={editing.disableAfterFailures || 3}
                     onChange={v => setField('disableAfterFailures', Number(v) || 3)} addonAfter="次" style={{ width: 110 }} />
                 </>
               )}
             </div>
-            <div className="text-xs" style={{ color: '#666' }}>
+            <div className="text-xs" style={{ color: 'var(--text-4)' }}>
               每次运行（含每次重试）都会归档到该任务的运行日志目录，运行器窗口关掉也能查。
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs" style={{ color: '#999' }}>启用</span>
+            <span className="text-xs" style={{ color: 'var(--text-3)' }}>启用</span>
             <Switch size="small" checked={editing.enabled ?? true} onChange={v => setField('enabled', v)} />
           </div>
 

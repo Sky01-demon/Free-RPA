@@ -26,6 +26,7 @@ import { registerOfficeIPC } from './office-manager';
 import { registerDbIPC } from './db-manager';
 import { buildStartProcessScript, buildKillProcessScript, buildListProcessScript } from './process-powershell';
 import { registerPythonIPC } from './python-manager';
+import { extensionCacheMarkerPath, pinExtensionToToolbar, syncExtensionWorkerCache } from './extension-profile';
 
 let mainWindow: BrowserWindow | null = null;
 /** 机器人模式（导出的 exe / --run-robot）下的运行会话；普通编辑器模式恒为 null */
@@ -55,7 +56,8 @@ function createWindow() {
     minHeight: 600,
     title: 'Free-RPA',
     icon: path.join(__dirname, '../public/icon.ico'),
-    backgroundColor: '#1e1e1e',
+    // 和界面默认的浅色主题一致：窗口先按这个颜色画，不会先黑一下再变浅（见 src/theme/palette.ts）
+    backgroundColor: '#eef1f6',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -544,24 +546,12 @@ function clearStaleProfileLocks(profileDir: string): string[] {
   return cleared;
 }
 
-/**
- * 清掉该配置里缓存的「扩展后台脚本」。
- *
- * 关键坑（插件改了但浏览器里仍是旧行为）：Chromium 会把 MV3 扩展的 service worker 脚本
- * 按扩展 ID 缓存在 `<配置>/Default/Service Worker/ScriptCache`，即使 --load-extension 指向的
- * 目录内容（连着 manifest.version）已经变了，重启浏览器仍可能直接跑缓存里的旧脚本。
- * 实测：应用更新后已启用的拾取浏览器仍在跑上一版插件（轮询里没有新参数），
- * 于是新加的「来源标记/降级标注」永远不生效。脚本缓存本身只是缓存，清理后浏览器会重新读取磁盘。
- * @returns 是否真的清掉了东西（供日志展示）
- */
-function clearStaleExtensionScriptCache(profileDir: string): boolean {
+/** 读取 ensureExtensionPackage 写下的插件源码指纹（没有则返回空串） */
+function extensionFingerprint(): string {
   try {
-    const dir = path.join(profileDir, 'Default', 'Service Worker', 'ScriptCache');
-    if (!fs.existsSync(dir)) return false;
-    fs.rmSync(dir, { recursive: true, force: true });
-    return true;
+    return fs.readFileSync(path.join(pluginHostDir(), 'source.hash'), 'utf-8').trim();
   } catch {
-    return false; // 被占用时跳过：下次退出浏览器后再启动即可
+    return '';
   }
 }
 
@@ -664,13 +654,48 @@ async function launchBrowserWithExtension(browser: LaunchBrowserKind = 'chromium
       port = runningPort;
       reused = true;
       steps.push({ name: `复用已运行的 ${label}`, ok: true, detail: `该配置已在运行，复用调试端口 127.0.0.1:${port}` });
+      // 复用的实例如果还是旧版插件（应用刚升级过），本次启动加载不了新插件 —— 如实提示怎么刷新
+      if (isChromium) {
+        const fp = extensionFingerprint();
+        let marker = '';
+        try {
+          const mf = extensionCacheMarkerPath(profile);
+          if (fs.existsSync(mf)) marker = fs.readFileSync(mf, 'utf-8').trim();
+        } catch { /* ignore */ }
+        if (fp && marker !== fp) {
+          steps.push({
+            name: '插件版本提示',
+            ok: true,
+            detail: '拾取浏览器正在运行旧版插件；关闭该浏览器窗口后重新打开即可加载最新版（图标固定与使用说明页也会同时生效）',
+          });
+        }
+      }
     } else {
       // 3b) 没有可用实例：清掉上次残留的单例锁，再以新端口启动
       const cleared = clearStaleProfileLocks(profile);
       if (cleared.length) steps.push({ name: '清理残留锁', ok: true, detail: `已清除 ${cleared.join('、')}（上次未正常退出的遗留）` });
-      // 清掉扩展后台脚本缓存：否则浏览器会继续跑上一版插件（新加的标记/标注不生效）
-      if (isChromium && clearStaleExtensionScriptCache(profile)) {
-        steps.push({ name: '刷新插件脚本缓存', ok: true, detail: '已清掉上一次缓存的扩展后台脚本，确保跑的是当前版本的拾取插件' });
+      if (isChromium) {
+        // 扩展脚本缓存只在插件版本变化时重置（整目录一起清）。
+        // 旧实现每次启动都只删 ScriptCache —— 注册记录还在、脚本缓存没了，SW 会偶发整次会话都起不来。
+        const sync = syncExtensionWorkerCache(profile, extensionFingerprint());
+        if (sync.reset) {
+          steps.push({
+            name: '同步插件脚本缓存',
+            ok: true,
+            detail: sync.reason === 'extension-updated'
+              ? '插件版本有更新，已重置扩展缓存，确保跑的是当前版本的拾取插件'
+              : '首次使用该配置，已重置扩展缓存',
+          });
+        }
+        // 把靶心图标固定到工具栏：不固定的话插件虽然已经加载，但工具栏上看不到它，用户会以为「没有插件」
+        const pinned = pinExtensionToToolbar(profile, pkg.appId);
+        steps.push({
+          name: '固定插件图标',
+          ok: pinned,
+          detail: pinned
+            ? '插件图标已固定在浏览器右上角工具栏（蓝色靶心）'
+            : '未能写入工具栏固定配置；可在浏览器右上角扩展菜单里找到「Free-RPA 元素拾取器」',
+        });
       }
       port = await freeTcpPort();
       const launchArgs = [
@@ -733,7 +758,14 @@ async function launchBrowserWithExtension(browser: LaunchBrowserKind = 'chromium
 
     // 5b. 带过去的网址：命令行参数会被这个 Chromium 忽略，所以接管后主动导航
     let openedUrl = '';
+    let startPageOpened = false;
     const wantUrl = (opts.openUrl || '').trim();
+    const startUrl = `${PICK_BASE}/start`;
+    const currentUrl = (() => {
+      try { return browserManager.getPages().find((p) => p.id === firstPageId)?.url || ''; } catch { return ''; }
+    })();
+    const isStartPage = currentUrl.startsWith(startUrl);
+    const blankPage = !currentUrl || /^(about:blank|chrome:\/\/newtab|chrome:\/\/new-tab-page|chrome:\/\/)/i.test(currentUrl);
     if (/^https?:\/\//i.test(wantUrl)) {
       if (firstPageId) {
         try {
@@ -745,6 +777,22 @@ async function launchBrowserWithExtension(browser: LaunchBrowserKind = 'chromium
         }
       } else {
         steps.push({ name: '打开目标页面', ok: false, detail: '没有可用的标签页' });
+      }
+    } else if (firstPageId && (blankPage || !reused || isStartPage)) {
+      // 没有指定目标网址时，绝不能停在 about:blank —— 用户看到的就是一片空白、以为浏览器坏了。
+      // 改为打开本地「使用说明页」：能直接输入网址、打开示例页试用拾取、看插件连接状态。
+      if (isStartPage) {
+        startPageOpened = true;
+        steps.push({ name: '使用说明页', ok: true, detail: '当前停在拾取浏览器的使用说明页；请先打开要操作的网页' });
+      } else {
+        try {
+          await browserManager.navigateTo(firstPageId, startUrl, 'domcontentloaded');
+          openedUrl = startUrl;
+          startPageOpened = true;
+          steps.push({ name: '打开使用说明页', ok: true, detail: '浏览器里已打开使用说明页：可输入网址、也可点示例页试用拾取' });
+        } catch (err: any) {
+          steps.push({ name: '打开使用说明页', ok: false, detail: `可在浏览器地址栏手动打开 ${startUrl}：${err.message}` });
+        }
       }
     }
 
@@ -763,9 +811,9 @@ async function launchBrowserWithExtension(browser: LaunchBrowserKind = 'chromium
     steps.push({
       name: '完成',
       ok: true,
-      detail: `在「获取已打开网页」节点里就能选到这些标签页；插件图标可直接在网页上拾取元素。`,
+      detail: '浏览器右上角有蓝色靶心插件图标（点击即可拾取）；标签页在「获取已打开网页」节点里也能选到。',
     });
-    return { success: true, steps, exe, profile, port, pages: count, pageId: firstPageId, openedUrl, extensionInstalled: installed };
+    return { success: true, steps, exe, profile, port, pages: count, pageId: firstPageId, openedUrl, startPageOpened, extensionInstalled: installed };
   } catch (err: any) {
     steps.push({ name: '出错', ok: false, detail: err.message });
     return { success: false, steps, error: err.message };
@@ -779,7 +827,9 @@ ipcMain.handle('extension:launch-browser', async (_, browser: LaunchBrowserKind 
  * 插件的 service worker 可能比 CDP 接管晚一步起来，所以重试几秒。
  */
 async function markManagedPickerBrowser(appId: string): Promise<boolean> {
-  for (let i = 0; i < 10; i++) {
+  // 插件 service worker 的启动受扩展缓存、机器负载影响，慢的时候要几秒；
+  // 多等一会儿（最多 10 秒），别因为「刚好还没起来」就报「未能打标」。
+  for (let i = 0; i < 20; i++) {
     if (await browserManager.markManagedPicker('chromium', appId)) return true;
     await sleepMs(500);
   }
@@ -817,6 +867,19 @@ ipcMain.handle('extension:pick-ready', async (_, opts?: { hintUrl?: string }) =>
       mode: 'managed-browser',
       steps: launch.steps,
       error: `拾取插件未连接，且无法启动免启用拾取浏览器：${last?.detail || launch.error || '未知原因'}`,
+    };
+  }
+  // 没指定目标网页、且浏览器停在「使用说明页」：先别发起拾取 ——
+  // 否则拾取器会注入到说明页，用户点链接/输入框都被当成选元素（体验很怪）。
+  // 让用户先在浏览器里打开目标网页，再回来点一次「浏览器插件拾取」即可。
+  if (launch.startPageOpened) {
+    return {
+      ok: false,
+      mode: 'managed-browser',
+      steps: launch.steps,
+      pageId: launch.pageId,
+      startPageOpened: true,
+      error: '拾取浏览器已打开（当前是使用说明页）：请先在浏览器里打开要操作的网页，然后回来再点一次「浏览器插件拾取」',
     };
   }
   // 等插件的长轮询接上（Chromium 里插件随启动加载，通常 1~3 秒）。

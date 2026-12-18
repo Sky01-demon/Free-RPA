@@ -69,7 +69,7 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
   const [opening, setOpening] = useState(false);
   const [extensionHint, setExtensionHint] = useState(false);
   const [extBusy, setExtBusy] = useState(false);
-  const [extStatus, setExtStatus] = useState<{ connected: boolean; clients: any[] } | null>(null);
+  const [extStatus, setExtStatus] = useState<{ connected: boolean; clients: any[]; browsers?: Record<string, string>; profiles?: Record<string, string> } | null>(null);
   /** 选中「相似元素组」而不是单个元素（元素对象会带上 similar 标记，供「第几个」使用） */
   const [groupMode, setGroupMode] = useState(false);
 
@@ -190,6 +190,10 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
           message.info('已在浏览器中开启拾取：切到浏览器，鼠标移到目标元素上单击（Esc 取消）');
         }
         if (inManaged) refreshPages(true);
+      } else if (res?.startPageOpened) {
+        // 浏览器打开的是「使用说明页」（没指定目标网页）：先让用户打开目标网页，再回来点一次
+        message.info(res?.error || '拾取浏览器已打开（使用说明页）：请先在浏览器里打开要操作的网页，再点一次「浏览器插件拾取」', 10);
+        refreshPages(true);
       } else {
         message.warning(res?.error || '插件拾取启动失败', 8);
         refreshExtStatus();
@@ -320,7 +324,7 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
 
   return (
     <Modal
-      title={<span style={{ color: '#ccc' }}>🎯 元素拾取与元素库</span>}
+      title={<span style={{ color: 'var(--text-1)' }}>🎯 元素拾取与元素库</span>}
       open={open}
       onCancel={onClose}
       footer={null}
@@ -329,14 +333,14 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
     >
       {/* 非 Electron 环境提示 */}
       {!electronOk && (
-        <div className="mb-3 p-2 text-xs" style={{ background: '#3a2e00', border: '1px solid #874d00', borderRadius: 4, color: '#ffc53d' }}>
+        <div className="mb-3 p-2 text-xs" style={{ background: 'color-mix(in srgb, var(--warn) 12%, var(--bg-panel))', border: '1px solid color-mix(in srgb, var(--warn) 55%, transparent)', borderRadius: 6, color: 'var(--warn-text)' }}>
           元素拾取需要在 <b>Electron 桌面版</b>中运行：关闭当前浏览器模式，执行 <code>npm run electron:dev</code> 启动桌面版后再拾取。下方元素库仍可查看。
         </div>
       )}
 
       {/* 页面选择 */}
       <div className="mb-3">
-        <div className="text-xs mb-1" style={{ color: '#999' }}>
+        <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>
           目标页面（可输入网址直接打开，或运行"打开网页"节点后自动列出）
         </div>
         <div className="flex gap-2">
@@ -348,23 +352,23 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
             disabled={picking || !electronOk}
             placeholder={electronOk ? '选择页面' : '需要 Electron 桌面版'}
             options={pages.map(p => ({ label: `${p.title || p.url}（${p.kind === 'edge' ? 'Edge' : p.kind === 'chrome' ? 'Chrome' : '内置'}）`, value: p.id }))}
-            notFoundContent={<span style={{ color: '#666' }}>{electronOk ? '暂无打开的页面，可在下方输入网址打开' : '需要 Electron 桌面版'}</span>}
+            notFoundContent={<span style={{ color: 'var(--text-4)' }}>{electronOk ? '暂无打开的页面，可在下方输入网址打开' : '需要 Electron 桌面版'}</span>}
           />
           <Button size="small" type="primary" icon={<AimOutlined />} loading={picking} disabled={!electronOk} onClick={handlePick}>
             {picking ? '拾取中...' : '桌内拾取'}
           </Button>
-          <Tooltip title="由桌面版发起：插件已启用时直接在你自己的浏览器里拾取；没连上就自动开一个免启用拾取浏览器（插件随启动加载，无需安装和确认）">
-            <Button size="small" icon={<AimOutlined />} loading={extBusy} disabled={!electronOk} onClick={handleExtensionPick}>
-              浏览器插件拾取
-            </Button>
-          </Tooltip>
+            <Tooltip title="由桌面版发起：插件已启用时直接在你自己的浏览器里拾取；没连上就自动开一个免启用拾取浏览器（插件随启动加载，无需安装和确认）">
+              <Button size="small" icon={<AimOutlined />} loading={extBusy} disabled={!electronOk} onClick={handleExtensionPick}>
+                浏览器插件拾取
+              </Button>
+            </Tooltip>
         </div>
         {electronOk && (
-          <div className="text-xs mt-1" style={{ color: extStatus?.connected ? '#52c41a' : '#faad14' }}>
-            {extStatus?.connected
-              ? `🧩 插件已连接${extClientNames ? `（${extClientNames}）` : ''}：可直接用「浏览器插件拾取」${extAllManaged ? '（拾取发生在应用启动的拾取浏览器里）' : '在你自己的浏览器里拾取'}`
-              : '🧩 插件未连接：点「浏览器插件拾取」会自动启动免启用拾取浏览器（插件随启动加载，无需安装、无需点确认）；想在你自己的浏览器里拾取，则用主页「插件 ▾ → 检测安装状态」按提示点一次「启用」'}
-          </div>
+            <div className="text-xs mt-1" style={{ color: extStatus?.connected ? '#52c41a' : '#faad14' }}>
+              {extStatus?.connected
+                ? `🧩 插件已连接${extClientNames ? `（${extClientNames}）` : ''}：可直接用「浏览器插件拾取」${extAllManaged ? '（拾取发生在应用启动的拾取浏览器里）' : '在你自己的浏览器里拾取'}`
+                : '🧩 插件未连接：点「浏览器插件拾取」会自动启动免启用拾取浏览器（插件随启动加载，无需安装、无需点确认）；想在你自己的浏览器里拾取，则用主页「插件 ▾ → 检测安装状态」按提示点一次「启用」'}
+            </div>
         )}
         {electronOk && (
           <div className="flex gap-2 mt-2">
@@ -375,22 +379,23 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
               onChange={e => setUrlInput(e.target.value)}
               onPressEnter={handleOpenUrl}
               disabled={picking || opening}
-              style={{ flex: 1, background: '#3c3c3c', borderColor: '#555', color: '#ccc' }}
+              style={{ flex: 1, background: 'var(--bg-hover)', borderColor: 'var(--text-4)', color: 'var(--text-1)' }}
             />
             <Button size="small" loading={opening} disabled={picking} onClick={handleOpenUrl}>
               打开页面
             </Button>
           </div>
         )}
-        <div className="text-xs mt-2" style={{ color: '#777' }}>
-          💡 <b>想立刻能用</b>：直接点「浏览器插件拾取」── 插件没连上时会自动启动一个
-          「免启用拾取浏览器」（随应用分发的 Chromium，插件随启动自动加载，不用安装、不用点任何确认，
-          当前页面也会一并带过去），在里面单击目标元素即可。
-          <br />
-          💡 <b>想用自己的浏览器（带登录态）</b>：主页「插件 ▾ → 一键安装插件」→ 完全退出浏览器后重开 →
-          扩展页里点一次「启用」（Chromium 对非商店扩展的安全确认，只能手动点，影刀也一样）。
-          也可以用「拾取 Edge / Chrome」启动一个可被流程接管的独立配置浏览器。
-        </div>
+          <div className="text-xs mt-2" style={{ color: 'var(--text-4)' }}>
+            💡 <b>想立刻能用</b>：直接点「浏览器插件拾取」── 插件没连上时会自动启动一个
+            「免启用拾取浏览器」（随应用分发的 Chromium，插件随启动自动加载，不用安装、不用点任何确认，
+            右上角有蓝色靶心图标；当前页面也会一并带过去）。<b>没选页面时</b>会先打开使用说明页，
+            在里面输入网址或点示例页打开目标页面后，再点一次「浏览器插件拾取」即可。
+            <br />
+            💡 <b>想用自己的浏览器（带登录态）</b>：主页「插件 ▾ → 一键安装插件」→ 完全退出浏览器后重开 →
+            扩展页里点一次「启用」（Chromium 对非商店扩展的安全确认，只能手动点，影刀也一样）。
+            也可以用「拾取 Edge / Chrome」启动一个可被流程接管的独立配置浏览器。
+          </div>
         {picking && (
           <div className="text-xs mt-1" style={{ color: '#faad14' }}>
             已注入拾取器：鼠标移到目标元素上会高亮，单击即拾取，Esc 取消（120 秒超时）
@@ -402,11 +407,11 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
       {picking && <div className="text-center py-4"><Spin tip="等待在页面中点击元素..." /></div>}
 
       {!picking && result && (
-        <div className="mb-3 p-2" style={{ background: '#2a2a2a', borderRadius: 4, border: '1px solid #3e3e42' }}>
+        <div className="mb-3 p-2" style={{ background: 'var(--bg-sunken)', borderRadius: 4, border: '1px solid var(--border-strong)' }}>
           <div className="flex items-center gap-2 mb-2 flex-wrap">
             <Tag color="blue">{result.tag}</Tag>
             {result.id && <Tag>{`#${result.id}`}</Tag>}
-            {result.text && <Tag style={{ color: '#aaa' }}>"{result.text.substring(0, 20)}"</Tag>}
+            {result.text && <Tag style={{ color: 'var(--text-3)' }}>"{result.text.substring(0, 20)}"</Tag>}
             {!!result.similarGroup && result.similarGroup > 1 && (
               <Tooltip title="父容器下存在多个同类型元素，该定位器策略适合做列表提取">
                 <Tag color="orange">检测到 {result.similarGroup} 个相似元素</Tag>
@@ -421,10 +426,10 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
           )}
           {/* 相似元素组（影刀式列表）：拾到了同组兄弟才能给出，一个选择器匹配整组 */}
           {result.group && (
-            <div className="mb-2 p-2" style={{ background: groupMode ? '#1677ff22' : '#252526', border: `1px solid ${groupMode ? '#1677ff' : '#3e3e42'}`, borderRadius: 4 }}>
+            <div className="mb-2 p-2" style={{ background: groupMode ? '#1677ff22' : 'var(--bg-elevated)', border: `1px solid ${groupMode ? '#1677ff' : 'var(--border-strong)'}`, borderRadius: 4 }}>
               <div className="flex items-center gap-2 flex-wrap">
                 <Tag color="purple">相似元素组 · 匹配 {result.group.matchCount} 个</Tag>
-                <span style={{ fontFamily: 'monospace', fontSize: 11, color: '#ccc', wordBreak: 'break-all' }}>{result.group.selector}</span>
+                <span style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-1)', wordBreak: 'break-all' }}>{result.group.selector}</span>
               </div>
               <div className="flex items-center gap-2 mt-1">
                 <Button
@@ -434,17 +439,17 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
                 >
                   {groupMode ? '✓ 已选：相似元素组' : '存为相似元素组（可循环）'}
                 </Button>
-                <span className="text-xs" style={{ color: '#888' }}>
+                <span className="text-xs" style={{ color: 'var(--text-3)' }}>
                   {'保存后组件里的「取第几个」可写 {{i}} 逐个操作（留空默认第 1 个）'}
                 </span>
               </div>
             </div>
           )}
-          <div className="text-xs mb-1" style={{ color: '#999' }}>候选定位器（按稳定性排序，matchCount=1 表示页面唯一）</div>
+          <div className="text-xs mb-1" style={{ color: 'var(--text-3)' }}>候选定位器（按稳定性排序，matchCount=1 表示页面唯一）</div>
           <List
             size="small"
             dataSource={result.candidates}
-            style={{ maxHeight: 160, overflowY: 'auto', background: '#252526', borderRadius: 4 }}
+            style={{ maxHeight: 160, overflowY: 'auto', background: 'var(--bg-elevated)', borderRadius: 4 }}
             renderItem={(c, idx) => (
               <List.Item
                 onClick={() => { setSelectedCandidateIdx(idx); setGroupMode(false); }}
@@ -456,10 +461,10 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
                 }}
               >
                 <div style={{ width: '100%' }}>
-                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: '#ccc', wordBreak: 'break-all' }}>
+                  <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-1)', wordBreak: 'break-all' }}>
                     {c.selector}
                   </div>
-                  <div style={{ fontSize: 10, color: '#888' }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-3)' }}>
                     {c.label ? c.label + ' · ' : ''}{selectorTypeLabel[c.type]} · 匹配 {c.matchCount ?? '?'} 处
                     {c.matchCount === 1 && <span style={{ color: '#52c41a' }}> ✓ 唯一</span>}
                   </div>
@@ -470,7 +475,7 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
           {/* 保存动作吸底：候选/相似元素组多了以后，按钮不会掉到弹窗可视区之外 */}
           <div
             className="flex items-center gap-2 mt-2 pt-2"
-            style={{ position: 'sticky', bottom: 0, background: '#2a2a2a', borderTop: '1px solid #3e3e42' }}
+            style={{ position: 'sticky', bottom: 0, background: 'var(--bg-sunken)', borderTop: '1px solid var(--border-strong)' }}
           >
             <Input
               size="small"
@@ -478,7 +483,7 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
               value={elementName}
               disabled={!!targetElement}
               onChange={e => setElementName(e.target.value)}
-              style={{ flex: 1, background: '#3c3c3c', borderColor: '#555', color: '#ccc' }}
+              style={{ flex: 1, background: 'var(--bg-hover)', borderColor: 'var(--text-4)', color: 'var(--text-1)' }}
             />
             <Tooltip title={targetElement ? `重拾并更新元素对象「${targetElement.name}」（引用它的组件同时生效）` : '保存为元素对象并让本组件引用它'}>
               <Button size="small" icon={<SaveOutlined />} onClick={handleSaveAndFill} style={{ color: '#52c41a' }} />
@@ -492,16 +497,16 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
 
       {/* 元素库 */}
       <div>
-        <div className="text-xs mb-1 flex items-center gap-1" style={{ color: '#999' }}>
+        <div className="text-xs mb-1 flex items-center gap-1" style={{ color: 'var(--text-3)' }}>
           <LinkOutlined /> 元素库（{elements.length}）— 点击条目让本组件引用该元素对象（{targetElement ? `当前正在更新「${targetElement.name}」` : '重拾一次，所有引用它的组件同步生效'}）
         </div>
         {elements.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: '#666', fontSize: 12 }}>暂无元素，先拾取一个</span>} />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: 'var(--text-4)', fontSize: 12 }}>暂无元素，先拾取一个</span>} />
         ) : (
           <List
             size="small"
             dataSource={elements}
-            style={{ maxHeight: 180, overflowY: 'auto', background: '#252526', borderRadius: 4 }}
+            style={{ maxHeight: 180, overflowY: 'auto', background: 'var(--bg-elevated)', borderRadius: 4 }}
             renderItem={(el) => (
               <List.Item
                 style={{ cursor: 'pointer', padding: '4px 8px' }}
@@ -518,12 +523,12 @@ const ElementPickerModal: React.FC<ElementPickerModalProps> = ({ open, onClose, 
                 ]}
               >
                 <div>
-                  <div style={{ fontSize: 12, color: '#ccc' }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-1)' }}>
                     {el.name}{' '}
                     <Tag style={{ fontSize: 10 }}>{selectorTypeLabel[el.selectorType] || el.selectorType}</Tag>
                     {el.similar && <Tag color="purple" style={{ fontSize: 10 }}>相似元素组 {el.similarCount ? `· ${el.similarCount} 个` : ''}</Tag>}
                   </div>
-                  <div style={{ fontFamily: 'monospace', fontSize: 10, color: '#888', wordBreak: 'break-all' }}>{el.selector}</div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 10, color: 'var(--text-3)', wordBreak: 'break-all' }}>{el.selector}</div>
                 </div>
               </List.Item>
             )}

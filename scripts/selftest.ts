@@ -8,8 +8,10 @@ import { validateFlow } from '../src/utils/flow-validator';
 import { runE2E } from './e2e-flows';
 import { FIND_HELPER, PICKER_SCRIPT, buildPickInjectionScript, buildTypeScript, buildExtractScript, buildWaitStateScript, buildElementRectScript, nth1 } from '../electron/browser-manager';
 import { createPickServer, verifyExtensionServing, readUpdateManifest, PickBridge } from '../electron/pick-server';
+import { extensionCacheMarkerPath, pinExtensionToToolbar, profilePrefsPath, readPinnedExtensions, syncExtensionWorkerCache } from '../electron/extension-profile';
 import net from 'node:net';
 import { useWorkflowStore } from '../src/store/workflow-store';
+import { useUIStore, MAX_LOG_ENTRIES } from '../src/store/ui-store';
 import { recorder, RecordedEvent } from '../src/engines/recorder';
 import { resolveExpression, extractVariables, validateExpression } from '../src/utils/expression-parser';
 import { buildXlsx, readXlsx, toRows, parseRange, zipFiles } from '../src/utils/xlsx';
@@ -490,25 +492,94 @@ async function testComponents() {
     check('loadWorkflow 恢复元素库', useWorkflowStore.getState().elements[0]?.selector === '#login');
     st.removeElement('el1');
     check('removeElement 生效', useWorkflowStore.getState().elements.length === 0);
+
+    // 同名变量去重：属性面板逐键登记 + 运行时 onVariableChange 反复上报，不能把变量面板越加越长
+    st.newWorkflow();
+    st.addVariable({ name: 'v1', type: 'string', defaultValue: 'a' });
+    st.addVariable({ name: 'v1', type: 'number', defaultValue: 2 });
+    const varsAfterDup = useWorkflowStore.getState().variables;
+    check('addVariable 同名去重不新增条目', varsAfterDup.filter(v => v.name === 'v1').length === 1, JSON.stringify(varsAfterDup));
+    check('addVariable 同名时更新已有条目', varsAfterDup.find(v => v.name === 'v1')?.defaultValue === 2);
+    check('addVariable 同名时保留/更新类型', varsAfterDup.find(v => v.name === 'v1')?.type === 'number');
+    st.addVariable({ name: 'v2', type: 'string', defaultValue: '' });
+    check('addVariable 新名字正常追加', useWorkflowStore.getState().variables.length === 2);
+
+    // 撤销/重做：重做必须是「历史指针前进」，不能再追加一份快照
+    st.newWorkflow();
+    const s2 = () => useWorkflowStore.getState();
+    const mkNode = (id: string): Node => ({ id, type: 'base', position: { x: 0, y: 0 }, data: { label: id, activityType: 'noop.x', config: {} } } as Node);
+    st.addNode(mkNode('u1'));
+    st.addNode(mkNode('u2'));
+    const histLen = s2().history.length;
+    check('初始 3 个节点', s2().nodes.length === 3, String(s2().nodes.length));
+    st.undo();
+    check('undo 回退一步', s2().nodes.length === 2, String(s2().nodes.length));
+    st.redo();
+    check('redo 不新增历史项', s2().history.length === histLen, `${histLen} → ${s2().history.length}`);
+    check('redo 恢复被撤销的状态', s2().nodes.length === 3, String(s2().nodes.length));
+    st.undo();
+    check('redo 后仍能撤销（不再空转）', s2().nodes.length === 2, String(s2().nodes.length));
+    for (let i = 0; i < 5; i++) { st.redo(); st.undo(); }
+    check('反复重做/撤销历史不膨胀', s2().history.length === histLen, String(s2().history.length));
+  }
+
+  console.log('\n[19b] ui-store 日志容量上限');
+  {
+    const ui = useUIStore.getState();
+    ui.clearLogs();
+    for (let i = 0; i < MAX_LOG_ENTRIES + 20; i++) ui.addLog({ level: 'info', message: `m${i}` });
+    const logs = useUIStore.getState().logs;
+    check('日志超过上限后自动裁剪', logs.length === MAX_LOG_ENTRIES, String(logs.length));
+    check('裁剪后保留最新日志', logs[logs.length - 1].message === `m${MAX_LOG_ENTRIES + 19}` && logs[0].message === 'm20', `${logs[0].message}..${logs[logs.length - 1].message}`);
+    check('日志条目带 id/timestamp', !!logs[0].id && !!logs[0].timestamp);
+    ui.clearLogs();
+    check('clearLogs 清空日志', useUIStore.getState().logs.length === 0);
   }
 
   console.log('\n[20] recorder 录制转换');
   {
     const events: RecordedEvent[] = [
-      { type: 'mouseClick', timestamp: 0, data: { x: 100, y: 200, button: 'left' } },
-      { type: 'keyboard', timestamp: 500, data: { key: 'a', text: 'a' } },
-      { type: 'keyboard', timestamp: 530, data: { key: 'b', text: 'b' } },
-      { type: 'hotkey', timestamp: 900, data: { key: 's', ctrlKey: true } },
+      { type: 'mouseClick', timestamp: 0, data: { x: 100, y: 200, button: 'left', clickCount: 1 } },
+      { type: 'keyboard', timestamp: 500, data: { key: 'a', text: 'ab' } },
+      { type: 'hotkey', timestamp: 900, data: { keys: 'ctrl+s' } },
     ];
-    const { nodes, edges } = recorder.generateWorkflow(events);
+    const { nodes, edges } = recorder.generateWorkflow(events, { autoWait: false });
     const types = nodes.map(n => (n.data as any).activityType);
     check('起止节点存在', types[0] === 'start' && types[types.length - 1] === 'flow.end', types.join(','));
     check('鼠标点击转换', types.includes('desktop.mouseClick'));
     check('键盘输入转换', types.includes('desktop.keyboard'));
     check('快捷键转换', types.includes('desktop.hotkey'));
-    check('50ms 内连击被合并', types.filter(t => t === 'desktop.keyboard').length === 1, types.join(','));
     check('节点连线完整', edges.length === nodes.length - 1);
     check('连线首尾相接', edges.every((e2, i) => i === 0 ? e2.source === 'start' : e2.source === (nodes[i] as any).id));
+
+    // 录制配置必须与组件定义对得上（老版本写 clickType，面板上根本没有这个字段）
+    const clickNode: any = nodes.find(n => (n.data as any).activityType === 'desktop.mouseClick');
+    const clickDef: any = getActivityByType('desktop.mouseClick');
+    const declared = new Set((clickDef?.properties || []).map((p: any) => p.name));
+    check('鼠标点击节点的配置项都在组件定义里（不写不存在的 clickType）',
+      Object.keys(clickNode?.data?.config || {}).every((k) => declared.has(k)) && !('clickType' in (clickNode?.data?.config || {})),
+      JSON.stringify(Object.keys(clickNode?.data?.config || {})));
+    check('鼠标点击带上了坐标与点击模式', clickNode?.data?.config?.x === 100 && clickNode?.data?.config?.y === 200 && clickNode?.data?.config?.clickMode === 'coordinates',
+      JSON.stringify(clickNode?.data?.config));
+    const kbNode: any = nodes.find(n => (n.data as any).activityType === 'desktop.keyboard');
+    check('整段文字落在同一个键盘节点里（不拆字、不丢字）', kbNode?.data?.config?.text === 'ab', JSON.stringify(kbNode?.data?.config));
+
+    // 停顿够久会自动补一个「等待」节点，还原人工节奏
+    const paced = recorder.generateWorkflow(
+      [
+        { type: 'mouseClick', timestamp: 0, data: { x: 1, y: 2 } },
+        { type: 'mouseClick', timestamp: 5000, data: { x: 3, y: 4 } },
+      ],
+      { autoWait: true },
+    );
+    check('停顿超过阈值时自动插入等待节点', paced.nodes.some(n => (n.data as any).activityType === 'flow.wait'), paced.nodes.map(n => (n.data as any).activityType).join(','));
+    check('不想要等待时可以关掉（autoWait: false）', !recorder.generateWorkflow(
+      [
+        { type: 'mouseClick', timestamp: 0, data: { x: 1, y: 2 } },
+        { type: 'mouseClick', timestamp: 5000, data: { x: 3, y: 4 } },
+      ],
+      { autoWait: false },
+    ).nodes.some(n => (n.data as any).activityType === 'flow.wait'));
   }
 
   console.log('\n[21] expression-parser 表达式工具');
@@ -533,12 +604,13 @@ async function testComponents() {
     check('extractVariables 取根名', JSON.stringify(extractVariables('{{formResult.名字}}和{{formResult.数量}}和{{plain}}')) === JSON.stringify(['formResult', 'plain']), JSON.stringify(extractVariables('{{formResult.名字}}和{{formResult.数量}}和{{plain}}')));
     check('validateExpression 允许字段路径与下标', validateExpression('{{formResult.名字}}').valid && validateExpression('{{list[0].name}}').valid && validateExpression('{{a + b}}').valid);
     check('validateExpression 拦住写坏的引用', !validateExpression('{{a[0}}').valid && !validateExpression('{{}}').valid);
-    await testIntegration();
+  await testIntegration();
   await testComponentFixes();
   await testPageObject();
   await testPickServer();
   await testPickBridge();
   await testActivePageFromMain();
+  await testExtensionProfile();
   }
 }
 
@@ -623,6 +695,85 @@ async function testPickBridge() {
 
 // ---------- 当前网页对象由主进程持有（插件拾取/手工切页后仍能接力） ----------
 
+// ---------- 拾取浏览器配置维护（固定图标 / 扩展缓存同步） ----------
+
+async function testExtensionProfile() {
+  console.log('\n[62] 拾取浏览器配置：固定插件图标 / 按版本同步扩展缓存');
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free-rpa-extprof-'));
+  try {
+    // 1. 全新 profile：把扩展 ID 写进 extensions.pinned_extensions
+    const ok = pinExtensionToToolbar(dir, 'fkbmcflmpmibhkelcmfenidfcfljfceh');
+    check('把插件固定到工具栏（写入 pinned_extensions）',
+      ok && readPinnedExtensions(dir).includes('fkbmcflmpmibhkelcmfenidfcfljfceh'), JSON.stringify(readPinnedExtensions(dir)));
+
+    // 2. 重复调用不重复追加，也不覆盖用户其它配置
+    const prefsFile = profilePrefsPath(dir);
+    const prefs = JSON.parse(fs.readFileSync(prefsFile, 'utf-8'));
+    prefs.someUserSetting = { keep: true };
+    prefs.extensions.pinned_extensions = ['other-ext', 'fkbmcflmpmibhkelcmfenidfcfljfceh'];
+    fs.writeFileSync(prefsFile, JSON.stringify(prefs), 'utf-8');
+    pinExtensionToToolbar(dir, 'fkbmcflmpmibhkelcmfenidfcfljfceh');
+    const after = JSON.parse(fs.readFileSync(prefsFile, 'utf-8'));
+    check('重复固定不重复追加、也不覆盖用户其它配置',
+      JSON.stringify(after.extensions.pinned_extensions) === JSON.stringify(['other-ext', 'fkbmcflmpmibhkelcmfenidfcfljfceh'])
+      && after.someUserSetting?.keep === true, JSON.stringify(after.extensions.pinned_extensions));
+
+    // 3. Preferences 损坏时能重建，不让启动崩
+    fs.writeFileSync(prefsFile, '{bad json', 'utf-8');
+    check('Preferences 损坏时能重建（不把启动带崩）',
+      pinExtensionToToolbar(dir, 'abc') && readPinnedExtensions(dir).includes('abc'));
+
+    // 4. 首次同步：整个 Service Worker 目录一起清（只删 ScriptCache 会让 SW 偶发起不来）
+    const swDir = path.join(dir, 'Default', 'Service Worker');
+    fs.mkdirSync(path.join(swDir, 'ScriptCache'), { recursive: true });
+    fs.writeFileSync(path.join(swDir, 'Database'), 'old-db', 'utf-8');
+    const r1 = syncExtensionWorkerCache(dir, 'hash-v1');
+    check('首次同步：整个 Service Worker 目录被清掉（避免只删 ScriptCache 起不来）',
+      r1.reset === true && r1.reason === 'first-sync' && !fs.existsSync(swDir), JSON.stringify(r1));
+
+    // 5. 同一版本再次启动：什么都不动
+    fs.mkdirSync(path.join(swDir, 'ScriptCache'), { recursive: true });
+    fs.writeFileSync(path.join(swDir, 'keep.txt'), 'keep', 'utf-8');
+    const r2 = syncExtensionWorkerCache(dir, 'hash-v1');
+    check('版本没变：不动扩展缓存（这是 SW 稳定启动的前提）',
+      r2.reset === false && r2.reason === 'unchanged' && fs.existsSync(path.join(swDir, 'keep.txt')), JSON.stringify(r2));
+
+    // 6. 插件升级：清掉旧缓存并记录新指纹
+    const r3 = syncExtensionWorkerCache(dir, 'hash-v2');
+    check('插件版本变化：重置整个扩展缓存',
+      r3.reset === true && r3.reason === 'extension-updated' && !fs.existsSync(swDir), JSON.stringify(r3));
+    check('同步后写入新指纹', fs.readFileSync(extensionCacheMarkerPath(dir), 'utf-8').trim() === 'hash-v2');
+
+    // 7. manifest 必须声明图标 —— 没有图标，工具栏上就看不到插件（用户原话「也没有插件」）
+    const manifest = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'browser-extension', 'manifest.json'), 'utf-8'));
+    check('插件 manifest 声明了扩展图标与工具栏图标',
+      !!manifest.icons?.['128'] && !!manifest.action?.default_icon?.['16'],
+      JSON.stringify({ icons: manifest.icons, action: manifest.action }));
+    const iconFiles = [...new Set([
+      ...Object.values(manifest.icons || {}),
+      ...Object.values(manifest.action?.default_icon || {}),
+    ])] as string[];
+    check('声明的每个图标文件都真实存在',
+      iconFiles.length > 0 && iconFiles.every((f) => fs.existsSync(path.join(process.cwd(), 'browser-extension', f))),
+      JSON.stringify(iconFiles));
+
+    // 8. 启动流程接线：固定图标 + 按版本同步缓存 + 空页改打开使用说明页
+    const mainSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.ts'), 'utf-8');
+    check('启动拾取浏览器时固定插件图标 + 按版本同步缓存',
+      mainSrc.includes('pinExtensionToToolbar(profile') && mainSrc.includes('syncExtensionWorkerCache(profile'));
+    check('不再每次启动都无条件清 ScriptCache（SW 偶发起不来的根因）',
+      !mainSrc.includes('clearStaleExtensionScriptCache'));
+    check('没有目标网址时不再停在 about:blank（改为打开使用说明页）',
+      mainSrc.includes('打开使用说明页') && mainSrc.includes('/start'));
+    check('拾取落在使用说明页时不发起拾取（先让用户打开目标网页）',
+      mainSrc.includes('launch.startPageOpened') && mainSrc.includes('请先在浏览器里打开要操作的网页'));
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+// ---------- 当前网页对象由主进程持有（插件拾取/手工切页后仍能接力） ----------
+
 async function testActivePageFromMain() {
   console.log('\n[27] 当前网页对象 · 主进程侧解析');
   const g: any = globalThis;
@@ -690,12 +841,26 @@ async function testPickServer() {
     const crx = await get('/extension.crx');
     check('CRX 可下载且为 Cr24', crx.status === 200 && crx.text.startsWith('Cr24'));
 
-    const status = await get('/status');
-    const statusJson = JSON.parse(status.text);
-    check('/status 自述正确', statusJson.ok === true && statusJson.appId === appId && statusJson.version === '1.2.0');
+      const status = await get('/status');
+      const statusJson = JSON.parse(status.text);
+      check('/status 自述正确', statusJson.ok === true && statusJson.appId === appId && statusJson.version === '1.2.0');
 
-    const notFound = await get('/whatever');
-    check('未知路径 404', notFound.status === 404);
+      // 拾取浏览器打开后的落地页：不能再是 about:blank 一片空白
+      const startPage = await get('/start');
+      check('/start 是使用说明页（输入网址 / 拾取步骤 / 插件状态）',
+        startPage.status === 200 && startPage.text.includes('Free-RPA 拾取浏览器')
+        && startPage.text.includes('怎么拾取元素') && startPage.text.includes('bridge/status'),
+        `HTTP ${startPage.status}`);
+      const rootPage = await get('/');
+      check('/ 也能打开使用说明页', rootPage.status === 200 && rootPage.text.includes('怎么拾取元素'));
+      const demoPage = await get('/demo');
+      check('/demo 示例页含可拾取元素（按钮/输入框/下拉/列表）',
+        demoPage.status === 200 && demoPage.text.includes('提交订单')
+        && demoPage.text.includes('demo-input') && demoPage.text.includes('demo-select'),
+        `HTTP ${demoPage.status}`);
+
+      const notFound = await get('/whatever');
+      check('未知路径 404', notFound.status === 404);
 
     const pickRes = await new Promise<any>((resolve, reject) => {
       const body = JSON.stringify({ best: { selector: '#a' }, pageUrl: base, tabId: 7 });
@@ -2659,11 +2824,205 @@ async function testComponentFixes() {
     {
       const defs: any[] = ['flow.forEach', 'flow.break', 'flow.continue', 'flow.retry', 'flow.throw'].map(t => getActivityByType(t));
       check('五个流程控制组件都已注册到面板', defs.every(d => !!d), JSON.stringify(defs.map(d => d?.label)));
-      check('组件总数 116（扩容是有意的，不是重复注册）', allActivities.length === 116, String(allActivities.length));
+      check('组件总数 118', allActivities.length === 118, String(allActivities.length));
       const rt: any = getActivityByType('flow.retry');
       check('重试面板：默认 3 次 / 间隔 3 秒 / 三个出口(try·done·catch)', (rt?.properties || []).some((p: any) => p.name === 'times' && p.defaultValue === 3) && (rt?.properties || []).some((p: any) => p.name === 'interval' && p.defaultValue === 3) && (rt?.outputs || []).map((o: any) => o.name).join(',') === 'try,done,catch', JSON.stringify((rt?.outputs || []).map((o: any) => o.name)));
       const fe: any = getActivityByType('flow.forEach');
       check('遍历面板：默认 item/idx、两个出口(loop·done)', (fe?.properties || []).some((p: any) => p.name === 'itemVariable' && p.defaultValue === 'item') && (fe?.properties || []).some((p: any) => p.name === 'indexVariable' && p.defaultValue === 'idx') && (fe?.outputs || []).map((o: any) => o.name).join(',') === 'loop,done', JSON.stringify((fe?.outputs || []).map((o: any) => o.name)));
+    }
+
+    console.log('\n[60] 调试与交互能力：单节点运行 / 禁用节点 / 自动排版 / 节点复制');
+    {
+      // —— 引擎：只跑一个节点，不再往下游扩散 ——
+      {
+        const r = await runEngine(
+          [
+            node('s', 'start'),
+            node('a', 'data.setVariable', { name: 'x', value: '1' }),
+            node('b', 'data.setVariable', { name: 'y', value: '2' }),
+          ],
+          [edge('s', 'a'), edge('a', 'b')],
+        );
+        check('（基线）整条流程会跑到 b', r.order.join(',') === 's,a,b', r.order.join(','));
+
+        const engine = new WorkflowEngine();
+        engine.load(
+          [node('s', 'start'), node('a', 'data.setVariable', { name: 'x', value: '1' }), node('b', 'data.setVariable', { name: 'y', value: '2' })],
+          [edge('s', 'a'), edge('a', 'b')],
+        );
+        const order: string[] = [];
+        await engine.run({ startNodeId: 'a', onlyNodeId: 'a', onNodeStart: (id) => order.push(id) });
+        check('「仅运行此节点」只执行 a，不触发下游 b', order.join(',') === 'a', order.join(','));
+        check('「仅运行此节点」确实改了变量', engine.getRuntimeVars().x === 1, JSON.stringify(engine.getRuntimeVars()));
+        check('「仅运行此节点」没有跑到 b（y 未赋值）', engine.getRuntimeVars().y === undefined);
+      }
+
+      // —— 引擎：从中间节点开始跑 ——
+      {
+        const engine = new WorkflowEngine();
+        engine.load(
+          [node('s', 'start'), node('a', 'data.setVariable', { name: 'x', value: '1' }), node('b', 'data.setVariable', { name: 'y', value: '2' })],
+          [edge('s', 'a'), edge('a', 'b')],
+        );
+        const order: string[] = [];
+        await engine.run({ startNodeId: 'b', onNodeStart: (id) => order.push(id) });
+        check('「从此处运行」跳过前面的 a，只跑 b', order.join(',') === 'b', order.join(','));
+      }
+
+      // —— 引擎：起点不存在时明确报错（不能悄悄退回从头跑）——
+      {
+        const engine = new WorkflowEngine();
+        engine.load([node('s', 'start'), node('a', 'noop.a')], [edge('s', 'a')]);
+        let msg = '';
+        try { await engine.run({ startNodeId: 'ghost-node' }); } catch (e: any) { msg = e.message; }
+        check('指定的起始节点不存在时报错，而不是偷偷从头跑', /指定的起始节点不存在/.test(msg), msg);
+      }
+
+      // —— 引擎：禁用节点被跳过，流程继续往下 ——
+      {
+        const engine = new WorkflowEngine();
+        engine.load(
+          [
+            node('s', 'start'),
+            node('a', 'data.setVariable', { name: 'x', value: '1' }),
+            node('b', 'data.setVariable', { name: 'y', value: '2' }),
+          ],
+          [edge('s', 'a'), edge('a', 'b')],
+        );
+        const order: string[] = [];
+        const logs: string[] = [];
+        await engine.run({
+          disabledNodeIds: new Set(['a']),
+          onNodeStart: (id) => order.push(id),
+          onLog: (_l, m) => logs.push(m),
+        });
+        check('被禁用的节点不执行，但流程继续跑到 b', order.join(',') === 's,b', order.join(','));
+        check('被禁用时日志说清楚跳过了谁', logs.some(l => l.includes('已跳过') && l.includes('a')), logs.slice(0, 3).join(' | '));
+        check('被禁用的节点没有产生副作用（x 未赋值）', engine.getRuntimeVars().x === undefined);
+      }
+
+      // —— 自动排版：按连线顺序排成竖排，且不再重叠 ——
+      {
+        const { layoutFlow } = require('../src/utils/flow-layout');
+        const laid = layoutFlow(
+          [node('s', 'start'), node('a', 'noop.a'), node('b', 'noop.b')],
+          [edge('s', 'a'), edge('a', 'b')],
+        ) as any[];
+        const pos = Object.fromEntries(laid.map((n: any) => [n.id, n.position])) as Record<string, { x: number; y: number }>;
+        check('自动排版：开始节点在最上面', pos.s.y < pos.a.y && pos.a.y < pos.b.y, JSON.stringify(pos));
+        check('自动排版：同一条链上的节点横向对齐', pos.s.x === pos.a.x && pos.a.x === pos.b.x, JSON.stringify(pos));
+      }
+
+      // —— store：节点复制 / 粘贴 / 禁用 / 重命名 ——
+      {
+        const store = useWorkflowStore.getState();
+        store.newWorkflow();
+        const id = 'n-test';
+        useWorkflowStore.getState().addNode({
+          id, type: 'base', position: { x: 10, y: 20 },
+          data: { label: '原节点', activityType: 'system.log', config: { message: 'hi' }, outputs: {} },
+        } as any);
+
+        const dupId = useWorkflowStore.getState().duplicateNode(id);
+        check('复制节点会生成新 id', !!dupId && dupId !== id, String(dupId));
+        const nodesNow = useWorkflowStore.getState().nodes;
+        const dup = nodesNow.find(n => n.id === dupId) as any;
+        check('副本内容一致但位置错开', dup?.data?.activityType === 'system.log' && dup.position.x !== 10, JSON.stringify(dup?.position));
+
+        check('Ctrl+C 能把节点放进剪贴板', useWorkflowStore.getState().copyNodes([id]) === 1);
+        const pasted = useWorkflowStore.getState().pasteNodes();
+        check('粘贴会生成新节点（不覆盖原节点）', pasted.length === 1 && pasted[0] !== id, JSON.stringify(pasted));
+
+        useWorkflowStore.getState().toggleNodeDisabled(id);
+        check('禁用节点会写到 data.disabled', (useWorkflowStore.getState().nodes.find(n => n.id === id)?.data as any)?.disabled === true);
+        useWorkflowStore.getState().toggleNodeDisabled(id);
+        check('再点一次就启用回来', (useWorkflowStore.getState().nodes.find(n => n.id === id)?.data as any)?.disabled !== true);
+
+        useWorkflowStore.getState().renameNode(id, '登录 OA');
+        check('重命名只改 label、不改组件类型', (() => {
+          const n: any = useWorkflowStore.getState().nodes.find(x => x.id === id);
+          return n?.data?.label === '登录 OA' && n?.data?.activityType === 'system.log';
+        })());
+        check('开始节点不允许被禁用/删除（保护流程起点）', (() => {
+          useWorkflowStore.getState().toggleNodeDisabled('start');
+          useWorkflowStore.getState().removeNode('start');
+          return useWorkflowStore.getState().nodes.some(n => n.id === 'start');
+        })());
+        store.newWorkflow();
+      }
+
+      // —— 界面接线检查：新能力真的挂到了界面上（不是在代码里躺着）——
+      {
+        const flowCanvasSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'FlowCanvas', 'FlowCanvas.tsx'), 'utf-8');
+        const toolbarSrc2 = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Layout', 'Toolbar.tsx'), 'utf-8');
+        const baseNodeSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'FlowCanvas', 'nodes', 'BaseNode.tsx'), 'utf-8');
+        const outputSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'OutputPanel', 'OutputPanel.tsx'), 'utf-8');
+        const mainLayoutSrc2 = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Layout', 'MainLayout.tsx'), 'utf-8');
+        // 快捷键、编辑菜单、运行入口现在抽成了共享模块：画布和清单用的是同一份，检查也要跟着挪到新位置
+        const commandsSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Layout', 'use-flow-commands.tsx'), 'utf-8');
+        const editorHeadSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Layout', 'EditorHead.tsx'), 'utf-8');
+        const runFlowSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Runner', 'run-flow.ts'), 'utf-8');
+        const flowListSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'FlowList', 'FlowList.tsx'), 'utf-8');
+        check('快捷键挂上了（复制/粘贴/副本/全选/删除/F2 重命名），画布和清单共用同一份监听',
+          /key === 'c'/.test(commandsSrc) && /key === 'v'/.test(commandsSrc) && /key === 'd'/.test(commandsSrc)
+          && /'Delete'/.test(commandsSrc) && /'F2'/.test(commandsSrc) && /key === 'a'/.test(commandsSrc)
+          && mainLayoutSrc2.includes('useFlowCommands'));
+        check('编辑区顶栏有「整理布局 / 适应画布 / 全部展开 / 全部收起」和编辑菜单（复制 / 粘贴 / 副本 / 重命名 / 禁用 / 删除）',
+          editorHeadSrc.includes('整理布局') && editorHeadSrc.includes('适应画布') && editorHeadSrc.includes('全部展开')
+          && editorHeadSrc.includes('全部收起') && /key: 'rename'/.test(editorHeadSrc) && /key: 'disable'/.test(editorHeadSrc)
+          && /key: 'remove'/.test(editorHeadSrc) && /key: 'paste'/.test(editorHeadSrc)
+          && flowCanvasSrc.includes('handleAutoLayout'));
+        check('节点右键菜单支持禁用与复制', baseNodeSrc.includes('禁用节点') && baseNodeSrc.includes('创建副本'));
+        check('「从此处运行 / 仅运行此节点」真的接到了运行入口（节点右键菜单和清单行都有）',
+          runFlowSrc.includes('startNodeId') && runFlowSrc.includes('onlyNodeId') && runFlowSrc.includes('disabledNodeIds')
+          && baseNodeSrc.includes('runFlow({ startNodeId: id })') && baseNodeSrc.includes('runFlow({ onlyNodeId: id })')
+          && flowListSrc.includes('runFlow({ startNodeId: id })') && flowListSrc.includes('runFlow({ onlyNodeId: id })')
+          && /import \{[^}]*runFlow[^}]*\} from '\.\.\/Runner\/run-flow'/.test(toolbarSrc2));
+        check('清单模式：行上有「从此处运行 / 仅运行这一步 / 删除」，拖放走 flow-tree 的插入与移动',
+          flowListSrc.includes('从此处运行') && flowListSrc.includes('仅运行这一步') && flowListSrc.includes('insertStep')
+          && flowListSrc.includes('moveStep') && flowListSrc.includes('removeStep'));
+        check('组件库双击 / 点 + 加到流程末尾（画布和清单各自消费 quickAdd）',
+          flowCanvasSrc.includes('quickAdd') && flowListSrc.includes('quickAdd'));
+        check('添加请求处理完会被清掉（不然切换模式时另一个编辑区挂载，会把上一次的请求再执行一遍）',
+          /clearQuickAdd\(\);\s*if \(useUIStore\.getState\(\)\.editMode/.test(flowCanvasSrc) && /clearQuickAdd\(\);\s*if \(useUIStore\.getState\(\)\.editMode/.test(flowListSrc));
+        check('「输出结果」面板不再是空占位（真的渲染每个节点的返回值）',
+          outputSrc.includes('RunResultsView') && /runResults\.map/.test(outputSrc) && outputSrc.includes('复制 JSON'));
+        check('变量面板支持搜索与回车新建（不再用 prompt）', outputSrc.includes('onPressEnter={handleCreate}') && !/prompt\('请输入变量名/.test(outputSrc));
+        check('主布局挂了元素库与输出面板页签', mainLayoutSrc2.includes('ElementLibrary') && mainLayoutSrc2.includes('输出结果'));
+        check('渲染端没有 require（ESM 打包产物里 require 不存在，调用即崩）',
+          !/require\(/.test(flowCanvasSrc) && !/require\(/.test(toolbarSrc2) && !/require\(/.test(outputSrc));
+      }
+    }
+
+    console.log('\n[61] 新增组件：JSON转数据表 / 数据表转列表');
+    {
+      const fromJson = await callExecutor('table.fromJson', {
+        input: '{"code":0,"data":{"list":[{"姓名":"张三","年龄":18},{"姓名":"李四","年龄":20}]}}',
+        dataPath: 'data.list',
+        columns: '',
+        resultVariable: 'tbl',
+      });
+      check('「取值路径」能从接口包裹结构里取到列表', fromJson.result.rowCount === 2, JSON.stringify(fromJson.result.rowCount));
+      check('自动从对象数组推断出列名', JSON.stringify(fromJson.vars.tbl.columns) === JSON.stringify(['姓名', '年龄']), JSON.stringify(fromJson.vars.tbl?.columns));
+
+      const autoPick = await callExecutor('table.fromJson', {
+        input: { data: [{ a: 1 }, { a: 2 }] }, dataPath: '', columns: 'a', resultVariable: 'tbl2',
+      });
+      check('只有一个列表字段时自动取它', autoPick.result.rowCount === 2, JSON.stringify(autoPick.result));
+      check('「指定列名」能裁剪并固定列顺序', JSON.stringify(autoPick.vars.tbl2.columns) === JSON.stringify(['a']));
+
+      const badJson = await callExecutor('table.fromJson', { input: 'not-json', dataPath: '', columns: '', resultVariable: 'tbl3' });
+      check('非法 JSON 给出可读报错而不是崩溃', !!badJson.result.error && badJson.logs.some(l => l.includes('不是合法的 JSON')), JSON.stringify(badJson.result));
+
+      const badPath = await callExecutor('table.fromJson', { input: '{"a":1}', dataPath: 'x.y', columns: '', resultVariable: 'tbl4' });
+      check('路径不存在时明确报错（不静默给空表）', !!badPath.result.error && badPath.logs.some(l => l.includes('不存在')), JSON.stringify(badPath.result));
+
+      const toList = await callExecutor('table.toList', {
+        tableVar: '{"columns":["姓名","年龄"],"rows":[["张三",18],["李四",20]]}', resultVariable: 'rows',
+      });
+      check('数据表转成对象列表（列名当键）', JSON.stringify(toList.vars.rows[0]) === JSON.stringify({ 姓名: '张三', 年龄: 18 }), JSON.stringify(toList.vars.rows?.[0]));
+      check('转列表能直接配「遍历列表」用 {{item.列名}}', (toList.vars.rows || []).length === 2 && toList.result.count === 2);
+      check('两个新组件都已注册到面板', !!getActivityByType('table.fromJson') && !!getActivityByType('table.toList'));
     }
 
     console.log('\n[57] Python 组件：参数翻译与结果解析（纯逻辑）');
@@ -2824,8 +3183,14 @@ async function testComponentFixes() {
       const suiteSrc = suites.map((n) => ({ n, src: fs.readFileSync(path.join(e2eDir, n), 'utf-8') }));
       const exeSuites = suiteSrc.filter((s) => s.src.includes('FREE_RPA_EXE') || s.src.includes('resolveExe()'));
       check('凡是要起打包版的 e2e 都从统一入口解析（不再各自写死可能陈旧的副本）',
-        exeSuites.length === 8 && exeSuites.every((s) => s.src.includes("require('./e2e-common.cjs').resolveExe()")),
+        exeSuites.length === 9 && exeSuites.every((s) => s.src.includes("require('./e2e-common.cjs').resolveExe()")),
         `走统一入口 ${exeSuites.filter((s) => s.src.includes("require('./e2e-common.cjs').resolveExe()")).length}/${exeSuites.length} 个`);
+      if (process.platform === 'win32') {
+        // 统一入口会把 System32 补进 PATH：不然各套件开头/结尾的 taskkill 是 ENOENT 被静默吞掉，残留实例清不掉
+        let killErr: any = null;
+        try { require('child_process').execFileSync('taskkill', ['/IM', 'free-rpa-no-such-process.exe'], { stdio: 'ignore' }); } catch (e: any) { killErr = e; }
+        check('taskkill 按名字能解析（e2e-common 补了 System32，清理残留实例不会静默失效）', killErr?.code !== 'ENOENT', String(killErr?.code || killErr?.status || 'ok'));
+      }
       check('没有任何套件还写死 D 盘旧路径（那是「测到旧构建还全绿」的源头）',
         suiteSrc.every((s) => !/D:\/自制RPA\/Free-RPA/.test(s.src)),
         suiteSrc.filter((s) => /D:\/自制RPA\/Free-RPA/.test(s.src)).map((s) => s.n).join(','));

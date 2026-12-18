@@ -86,7 +86,8 @@ const HELPERS = `
   window.__t = {
     rect(el) { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
     paletteItem(text) { return Array.from(document.querySelectorAll('[draggable="true"]')).find(el => (el.textContent || '').includes(text)) || null; },
-    searchBox() { return Array.from(document.querySelectorAll('input')).find(i => (i.placeholder || '').includes('搜索组件')) || null; },
+    // 占位文字是「搜索 118 个组件…」（中间夹着数量）；按「搜索组件」整串匹配会找不到，搜索就被静默跳过
+    searchBox() { return Array.from(document.querySelectorAll('input')).find(i => /^搜索\\s*(\\d+\\s*个)?组件/.test(i.placeholder || '')) || null; },
     setValue(el, value) {
       const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;

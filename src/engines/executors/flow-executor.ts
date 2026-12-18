@@ -136,7 +136,10 @@ export function registerFlowExecutors(register: RegisterFn) {
       }
 
       const flow = JSON.parse(json);
-      const { WorkflowEngine } = require('../../engines/execution-engine');
+      // 注意：这里必须用静态 import 引入引擎，不能用 require ——
+      // 渲染进程是 ESM 打包产物，`require` 在浏览器/Electron 渲染端根本不存在，
+      // 一调「调用子流程」就会抛 "require is not defined"（自测在 Node 里跑所以一直没暴露）。
+      const { WorkflowEngine } = await import('../../engines/execution-engine');
 
       const subVars: Record<string, any> = {};
       String(inputVars || '').split(',').map((v: string) => v.trim()).filter(Boolean).forEach((name: string) => {

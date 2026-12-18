@@ -25,6 +25,7 @@ id_ed25519
 .credentials/
 secrets.json
 config.json
+build-assets/
 
 # === 日志与临时文件 ===
 *.log
@@ -60,26 +61,7 @@ coverage/
 __pycache__/
 *.py[cod]
 
-# === 以下规则由「GitHub自动上传工具」自动追加 ===
-target/
-*.o
-*.obj
-*.class
-*.exe
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
-.npm
-.eslintcache
-*.local
-next-env.d.ts
-.next/
-nuxt/
-
 # === 本地开发工具配置（不上传） ===
 .agents/
 .freebuff/
 .zcodeignore
-
-# === 签名私钥目录（由 scripts/gen-extension-key.cjs 本地生成） ===
-build-assets/

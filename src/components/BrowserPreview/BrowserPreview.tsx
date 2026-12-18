@@ -109,12 +109,12 @@ const BrowserPreview: React.FC = () => {
 
   if (!connected) {
     return (
-      <div className="flex flex-col h-full items-center justify-center" style={{ background: '#1e1e1e' }}>
-        <CameraOutlined style={{ color: '#555', fontSize: 24, marginBottom: 8 }} />
-        <span className="text-xs" style={{ color: '#666' }}>
+      <div className="flex flex-col h-full items-center justify-center" style={{ background: 'var(--bg-panel)' }}>
+        <CameraOutlined style={{ color: 'var(--text-4)', fontSize: 24, marginBottom: 8 }} />
+        <span className="text-xs" style={{ color: 'var(--text-4)' }}>
           浏览器预览需要 Electron 桌面环境
         </span>
-        <span className="text-xs mt-1" style={{ color: '#555' }}>
+        <span className="text-xs mt-1" style={{ color: 'var(--text-4)' }}>
           运行 npm run electron:dev 启动
         </span>
       </div>
@@ -123,9 +123,9 @@ const BrowserPreview: React.FC = () => {
 
   if (!browserState.pageId && !browserState.screenshot) {
     return (
-      <div className="flex flex-col h-full items-center justify-center" style={{ background: '#1e1e1e' }}>
-        <CameraOutlined style={{ color: '#555', fontSize: 24, marginBottom: 8 }} />
-        <span className="text-xs" style={{ color: '#666' }}>
+      <div className="flex flex-col h-full items-center justify-center" style={{ background: 'var(--bg-panel)' }}>
+        <CameraOutlined style={{ color: 'var(--text-4)', fontSize: 24, marginBottom: 8 }} />
+        <span className="text-xs" style={{ color: 'var(--text-4)' }}>
           运行流程后将在此显示浏览器画面
         </span>
       </div>
@@ -133,14 +133,14 @@ const BrowserPreview: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col h-full" style={{ background: '#1e1e1e' }}>
+    <div className="flex flex-col h-full" style={{ background: 'var(--bg-panel)' }}>
       {/* Header bar */}
       <div
         className="flex items-center gap-2 px-2 py-1 border-b flex-shrink-0"
-        style={{ background: '#252526', borderColor: '#3e3e42' }}
+        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
       >
         <CameraOutlined style={{ color: '#1677ff', fontSize: 12 }} />
-        <span className="text-xs flex-1 truncate" style={{ color: '#ccc' }}>
+        <span className="text-xs flex-1 truncate" style={{ color: 'var(--text-1)' }}>
           {browserState.title || '浏览器预览'}
         </span>
         <Tooltip title="刷新截图">
@@ -150,7 +150,7 @@ const BrowserPreview: React.FC = () => {
             icon={<ReloadOutlined />}
             onClick={handleRefresh}
             loading={browserState.loading}
-            style={{ color: '#aaa', fontSize: 10 }}
+            style={{ color: 'var(--text-3)', fontSize: 10 }}
           />
         </Tooltip>
         <Tooltip title="关闭浏览器">
@@ -168,17 +168,17 @@ const BrowserPreview: React.FC = () => {
       {browserState.url && (
         <div
           className="flex items-center gap-1 px-2 py-0.5 border-b flex-shrink-0"
-          style={{ background: '#2d2d30', borderColor: '#3e3e42' }}
+          style={{ background: 'var(--bg-hover)', borderColor: 'var(--border-strong)' }}
         >
-          <LinkOutlined style={{ color: '#555', fontSize: 10 }} />
-          <span className="text-xs truncate" style={{ color: '#888' }}>
+          <LinkOutlined style={{ color: 'var(--text-4)', fontSize: 10 }} />
+          <span className="text-xs truncate" style={{ color: 'var(--text-3)' }}>
             {browserState.url}
           </span>
         </div>
       )}
 
       {/* Screenshot display */}
-      <div className="flex-1 overflow-auto flex items-center justify-center" style={{ background: '#1a1a1a' }}>
+      <div className="flex-1 overflow-auto flex items-center justify-center" style={{ background: 'var(--bg-app)' }}>
         {browserState.loading && !browserState.screenshot ? (
           <Spin size="small" />
         ) : browserState.screenshot ? (

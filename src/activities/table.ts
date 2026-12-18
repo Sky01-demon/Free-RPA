@@ -145,4 +145,39 @@ export const tableActivities: ActivityDefinition[] = [
       { name: 'rows', label: '导出行数', type: 'number' },
     ],
   },
+  {
+    type: 'table.fromJson',
+    label: 'JSON转数据表',
+    category: 'table',
+    icon: '🧾',
+    color: '#08979c',
+    description: '把接口返回的 JSON（对象数组 / 嵌套列表）直接变成数据表，后续可筛选、导出',
+    properties: [
+      { name: 'input', label: 'JSON / 数据', type: 'expression', required: true, placeholder: '{{接口结果.body.data}} 或 JSON 文本', description: '支持对象数组、二维数组、{数据: [...]} 这类包一层的结构', group: '基本设置' },
+      { name: 'dataPath', label: '取值路径', type: 'string', placeholder: 'data.items（留空=用整体）', description: '接口常把列表包在 data/items 里，填上路径就能直接取到那一层', group: '基本设置' },
+      { name: 'columns', label: '指定列名', type: 'string', placeholder: '留空=自动从数据里推断', description: '用逗号分隔；填了就只保留这些列，顺序也按这里来', group: '高级设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', required: true, defaultValue: 'dataTable', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'table', label: '数据表', type: 'object' },
+      { name: 'columns', label: '列名', type: 'array' },
+      { name: 'rowCount', label: '行数', type: 'number' },
+    ],
+  },
+  {
+    type: 'table.toList',
+    label: '数据表转列表',
+    category: 'table',
+    icon: '📑',
+    color: '#08979c',
+    description: '把数据表变成「一行一个对象」的列表，配合「遍历列表」逐行处理最顺手',
+    properties: [
+      { name: 'tableVar', label: '数据表变量', type: 'variable', required: true, group: '基本设置' },
+      { name: 'resultVariable', label: '结果变量', type: 'string', required: true, defaultValue: 'rowList', description: '列表里每项是 {列名: 值}，遍历时用 {{item.列名}} 取值', group: '基本设置' },
+    ],
+    outputs: [
+      { name: 'list', label: '对象列表', type: 'array' },
+      { name: 'count', label: '行数', type: 'number' },
+    ],
+  },
 ];

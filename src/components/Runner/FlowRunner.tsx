@@ -81,8 +81,8 @@ const FlowRunner: React.FC = () => {
   const text = status === 'running' ? '运行中...' : status === 'success' ? '运行成功' : status === 'failed' ? '运行失败' : '运行器异常';
 
   return (
-    <div className="w-full h-full flex flex-col" style={{ background: '#1e1e1e', color: '#ccc' }}>
-      <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: '#3e3e42' }}>
+    <div className="w-full h-full flex flex-col" style={{ background: 'var(--bg-panel)', color: 'var(--text-1)' }}>
+      <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: 'var(--border-strong)' }}>
         <span style={{ fontSize: 18 }}>{kind === 'robot' ? '🤖' : '⏰'}</span>
         <span className="text-sm font-bold">{title}</span>
         <span className="text-xs px-2 py-0.5 rounded" style={{ background: color + '22', color }}>{text}</span>
@@ -99,14 +99,14 @@ const FlowRunner: React.FC = () => {
         )}
       </div>
       <div className="flex-1 overflow-y-auto p-3" style={{ fontFamily: 'monospace', fontSize: 12, lineHeight: 1.6 }}>
-        {logs.length === 0 && status === 'running' && <span style={{ color: '#666' }}>正在加载流程...</span>}
+        {logs.length === 0 && status === 'running' && <span style={{ color: 'var(--text-4)' }}>正在加载流程...</span>}
         {logs.map((l, i) => (
-          <div key={i} style={{ color: l.includes('[error]') ? '#ff4d4f' : l.includes('[warn]') ? '#faad14' : '#aaa', whiteSpace: 'pre-wrap' }}>
+          <div key={i} style={{ color: l.includes('[error]') ? '#ff4d4f' : l.includes('[warn]') ? '#faad14' : 'var(--text-3)', whiteSpace: 'pre-wrap' }}>
             {l}
           </div>
         ))}
       </div>
-      <div className="px-4 py-2 border-t text-xs flex items-center gap-2" style={{ borderColor: '#3e3e42', color: '#777' }}>
+      <div className="px-4 py-2 border-t text-xs flex items-center gap-2" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-4)' }}>
         {kind === 'robot' && status !== 'running' ? <span>运行详情也写在这个文件夹的 robot.log 里。</span> : <span />}
         <span className="flex-1" />
         {appVersion ? <span>Free-RPA v{appVersion}</span> : null}

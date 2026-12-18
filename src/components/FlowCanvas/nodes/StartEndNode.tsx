@@ -3,7 +3,8 @@ import { Handle, Position, NodeProps } from '@xyflow/react';
 import { useWorkflowStore } from '../../../store/workflow-store';
 import { useUIStore } from '../../../store/ui-store';
 
-const StartEndNode: React.FC<NodeProps> = ({ id, data }) => {
+/** 开始 / 结束节点：胶囊造型，和业务节点明显区分 */
+const StartEndNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const label = (data as any).label as string;
   const activityType = (data as any).activityType as string;
   const isStart = activityType === 'start';
@@ -11,54 +12,48 @@ const StartEndNode: React.FC<NodeProps> = ({ id, data }) => {
   const currentRunningNodeId = useUIStore(s => s.currentRunningNodeId);
   const isRunning = currentRunningNodeId === id;
 
+  const color = isStart ? 'var(--ok)' : 'var(--err)';
+  const text = label || (isStart ? '开始' : '结束');
+
   return (
     <div
-      className={`rounded-full shadow-lg flex items-center justify-center cursor-pointer transition-all ${isRunning ? 'node-running' : ''}`}
+      className={`flex items-center justify-center cursor-pointer ${isRunning ? 'node-running' : ''}`}
       style={{
-        width: 80,
-        height: 40,
-        background: isStart ? '#1677ff' : '#ff4d4f',
-        border: `2px solid ${isStart ? '#4096ff' : '#ff7875'}`,
-        opacity: isRunning ? 1 : 1,
+        minWidth: 96,
+        height: 34,
+        padding: '0 16px',
+        borderRadius: 999,
+        background: `color-mix(in srgb, ${color} 14%, var(--bg-panel))`,
+        border: `1.5px solid ${selected ? color : `color-mix(in srgb, ${color} 50%, transparent)`}`,
+        boxShadow: selected ? `0 0 0 3px color-mix(in srgb, ${color} 20%, transparent), var(--shadow-1)` : 'var(--shadow-1)',
+        position: 'relative',
       }}
       onClick={() => selectNode(id)}
     >
-      <span className="text-white text-xs font-semibold">{label}</span>
+      <span style={{ fontSize: 12, fontWeight: 600, color: `color-mix(in srgb, ${color} 82%, var(--text-1))` }}>
+        {isStart ? '▶ ' : '■ '}
+        {text}
+      </span>
 
-      {/* Input handle (top) — Start node also needs it so it can be targeted by undo, etc */}
       <Handle
         type="target"
         position={Position.Top}
-        style={{
-          width: 10,
-          height: 10,
-          background: '#555',
-          border: '2px solid #2d2d30',
-          borderRadius: '50%',
-        }}
+        style={{ width: 8, height: 8, background: 'var(--border-strong)', border: '2px solid var(--bg-canvas)' }}
       />
 
-      {/* Output handle (bottom) */}
       <Handle
         type="source"
         position={Position.Bottom}
         id="default"
-        style={{
-          width: 10,
-          height: 10,
-          background: '#555',
-          border: '2px solid #2d2d30',
-          borderRadius: '50%',
-        }}
+        style={{ width: 8, height: 8, background: color, border: '2px solid var(--bg-canvas)' }}
       />
 
-      {/* Running indicator */}
       {isRunning && (
         <div
-          className="absolute -top-2 -right-2 w-4 h-4 rounded-full flex items-center justify-center"
-          style={{ background: '#1677ff' }}
+          className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full flex items-center justify-center"
+          style={{ background: 'var(--accent)', boxShadow: '0 0 0 3px var(--accent-soft)' }}
         >
-          <div className="w-2 h-2 rounded-full bg-white animate-pulse" />
+          <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
         </div>
       )}
     </div>

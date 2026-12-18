@@ -13,6 +13,15 @@ export interface EngineOptions {
   breakpoints?: Set<string>;
   stepMode?: boolean;
   stepDelay?: number; // ms between steps in step mode
+  /** 从指定节点开始跑（「从此处运行」/「单节点运行」）；不填 = 从开始节点 */
+  startNodeId?: string;
+  /**
+   * 只运行这一个节点：不跟随下游连线。
+   * 用于「仅运行此节点」调试——快速验证一个组件的配置对不对。
+   */
+  onlyNodeId?: string;
+  /** 禁用（跳过）的节点 id 集合；引擎遇到会直接顺着第一条出边往下走 */
+  disabledNodeIds?: Set<string>;
 }
 
 interface ExecutableNode {
@@ -34,6 +43,9 @@ const CONTINUE_LOOP = 'CONTINUE_LOOP';
 function isLoopSignal(message: unknown): boolean {
   return message === BREAK_LOOP || message === CONTINUE_LOOP;
 }
+
+/** 带分支的容器组件：禁用时整块跳过，直接走「结束后继续」出口 */
+const CONTAINER_TYPES = new Set(['flow.condition', 'flow.for', 'flow.forEach', 'flow.while', 'flow.try', 'flow.retry']);
 
 interface ExecutionPlan {
   topoOrder: string[];
@@ -62,6 +74,8 @@ export class WorkflowEngine {
   private pauseAnnounced = false;
   private options: EngineOptions = {};
   private stopRequested = false;
+  /** 本次运行里「流程结束」执行过几次：条件 / 异常处理用它判断分支里有没有放「流程结束」 */
+  private endHits = 0;
 
   constructor() {}
 
@@ -159,6 +173,7 @@ export class WorkflowEngine {
     this.options = options;
     this.abortController = new AbortController();
     this.stopRequested = false;
+    this.endHits = 0;
     this.isPaused = false;
     // 每次执行都从「没有网页对象」开始：上一次运行留下的页面不得影响这一次
     this.runPageObject = null;
@@ -171,7 +186,18 @@ export class WorkflowEngine {
       // 之前写死 'start' 时，id 不一样的流程会「一个节点都不跑」却报运行成功（真机上踩过）。
       const startNode = [...this.plan.nodes.values()].find(n => n.activityType === 'start') || this.plan.nodes.get('start');
       if (!startNode) throw new Error('流程没有开始节点：请拖入一个「开始」组件后再运行');
-      await this.executeFromNode(startNode.id, new Set(), options);
+
+      // 「从当前节点运行」：不填就从开始节点；填了但找不到（节点被删了）就明确报错，
+      // 不能悄悄退回从头跑 —— 用户点的是「从此处运行」，从头跑等于偷偷换了目标。
+      let entryId = startNode.id;
+      if (options.startNodeId) {
+        if (!this.plan.nodes.has(options.startNodeId)) {
+          throw new Error('指定的起始节点不存在（可能已被删除），请重新选择节点');
+        }
+        entryId = options.startNodeId;
+        options.onLog?.('info', `▶️ 从「${this.plan.nodes.get(entryId)!.label}」开始运行（跳过它之前的节点）`);
+      }
+      await this.executeFromNode(entryId, new Set(), options);
 
       if (!this.stopRequested) {
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
@@ -204,6 +230,21 @@ export class WorkflowEngine {
     const plan = this.plan!;
     const exeNode = plan.nodes.get(nodeId);
     if (!exeNode) return;
+
+    // 「禁用节点」：跳过它本身，但保持流程继续 —— 顺着第一条出边走，
+    // 用户临时排掉某一步（比如调试时不要发邮件）不用反复删节点再连回来。
+    if (options.disabledNodeIds?.has(nodeId) && exeNode.activityType !== 'start') {
+      options.onLog?.('warn', `⏭️ 已跳过（节点被禁用）: ${exeNode.label}`, nodeId);
+      const childVisited = new Set([...visited, nodeId]);
+      // 分支类节点的出口含义不确定，禁用它时只看默认出边，避免跑到「失败分支」里
+      const outs = (plan.edgesBySource.get(nodeId) || []);
+      // 分支类节点（条件 / 循环 / 异常处理）被禁用 = 整个块都不跑：跳到块后面的步骤，
+      // 而不是随便走第一条出边（那样会把循环体当成普通步骤跑一遍）
+      const skipHandle = CONTAINER_TYPES.has(exeNode.activityType) ? 'done' : 'default';
+      const nextEdge = outs.find(e => (e.sourceHandle || 'default') === skipHandle) || outs[0];
+      if (nextEdge) await this.executeFromNode(nextEdge.target, childVisited, options);
+      return;
+    }
 
     // Pause gate: block before executing the node until resume() is called
     await this.waitWhilePaused(options);
@@ -250,9 +291,17 @@ export class WorkflowEngine {
 
       options.onNodeComplete?.(nodeId, result);
 
+      // 「仅运行此节点」：跑完就收工，不往下游扩散（避免误触发发邮件、提交表单这类动作）
+      if (options.onlyNodeId && options.onlyNodeId === nodeId) {
+        options.onLog?.('info', `🔬 已单独运行「${exeNode.label}」，未继续执行下游节点`, nodeId);
+        return;
+      }
+
       // Determine next nodes
       if (exeNode.activityType === 'flow.end') {
-        // End node: stop
+        // 流程结束：这一段到此为止（循环体里只结束本轮；最外层就是整个流程结束）。
+        // 记一笔：条件 / 异常处理的分支里放了它，块结束后就不再往下接。
+        this.endHits += 1;
         return;
       }
 
@@ -268,8 +317,14 @@ export class WorkflowEngine {
         const nextEdges = (plan.edgesBySource.get(nodeId) || []).filter(
           e => (e.sourceHandle || 'default') === handleId,
         );
+        const endsBefore = this.endHits;
         if (nextEdges.length > 0) {
           await this.executeFromNode(nextEdges[0].target, childVisited, options);
+        }
+        // 分支走完后从「继续」出口接着往下走（老流程没接这条线 = 到此为止，行为不变）；
+        // 分支里放了「流程结束」就到此为止
+        if (this.endHits === endsBefore) {
+          await this.followContinuation(nodeId, childVisited, options);
         }
       } else if (exeNode.activityType === 'flow.for') {
         // For loop
@@ -279,6 +334,7 @@ export class WorkflowEngine {
         const loopBodyTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'loop')?.target
           || nextEdges.find(e => (e.sourceHandle || 'default') !== 'done')?.target;
         
+        const endsBefore = this.endHits;
         if (loopBodyTarget) {
           for (let i = 0; i < loopCount; i++) {
             if (this.stopRequested) throw new Error('STOP_REQUESTED');
@@ -295,6 +351,8 @@ export class WorkflowEngine {
             }
           }
         }
+        // 循环体里的「流程结束」只结束本轮：循环照常跑完，之后照样往下接
+        this.endHits = endsBefore;
 
         // Follow 'done' branch
         const doneEdge = nextEdges.find(e => (e.sourceHandle || 'default') === 'done');
@@ -307,6 +365,7 @@ export class WorkflowEngine {
         const loopBodyTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'loop')?.target;
         const maxIterations = 10000; // Safety limit
         let iterations = 0;
+        const endsBefore = this.endHits;
 
         while (iterations < maxIterations) {
           if (this.stopRequested) throw new Error('STOP_REQUESTED');
@@ -336,6 +395,7 @@ export class WorkflowEngine {
         if (iterations >= maxIterations) {
           options.onLog?.('warn', `⚠️ While 循环达到安全上限 ${maxIterations} 次，已强制退出`, nodeId);
         }
+        this.endHits = endsBefore;
 
         const doneEdge = nextEdges.find(e => (e.sourceHandle || 'default') === 'done');
         if (doneEdge) {
@@ -355,6 +415,7 @@ export class WorkflowEngine {
           options.onLog?.('warn', `⚠️ 要遍历的${kind}没有内容（0 项），循环体一次都不会跑`, nodeId);
         }
 
+        const endsBefore = this.endHits;
         if (loopBodyTarget) {
           for (let i = 0; i < entries.length; i++) {
             if (this.stopRequested) throw new Error('STOP_REQUESTED');
@@ -373,6 +434,7 @@ export class WorkflowEngine {
             }
           }
         }
+        this.endHits = endsBefore;
 
         if (doneEdge) {
           await this.executeFromNode(doneEdge.target, childVisited, options);
@@ -437,6 +499,7 @@ export class WorkflowEngine {
       } else if (exeNode.activityType === 'flow.try') {
         // Try-catch: follow main path, catch on error
         const nextEdges = plan.edgesBySource.get(nodeId) || [];
+        const endsBefore = this.endHits;
         const mainTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'try')?.target
           || nextEdges[0]?.target;
         const catchTarget = nextEdges.find(e => (e.sourceHandle || 'default') === 'catch')?.target;
@@ -451,6 +514,11 @@ export class WorkflowEngine {
           if (catchTarget) await this.executeFromNode(catchTarget, childVisited, options);
         }
         if (finallyTarget) await this.executeFromNode(finallyTarget, childVisited, options);
+        // 整个块跑完后从「继续」出口接着往下走（老流程没接这条线 = 到此为止，行为不变）；
+        // 正常 / 出错两支里放了「流程结束」就到此为止
+        if (this.endHits === endsBefore) {
+          await this.followContinuation(nodeId, childVisited, options);
+        }
       } else {
         // Default: follow only the first outgoing edge (in connection order),
         // so multiple parallel edges no longer cause duplicated branch execution.
@@ -467,6 +535,19 @@ export class WorkflowEngine {
       if (!isLoopSignal(err?.message)) options.onNodeError?.(nodeId, err);
       throw err;
     }
+  }
+
+  /**
+   * 容器跑完后从「结束后继续」出口（sourceHandle = 'done'）往下走。
+   * 条件判断 / 异常处理专门用它：清单模式下块里的步骤走完，要接着执行块后面的步骤。
+   * 没接这条线就什么都不做。
+   */
+  private async followContinuation(nodeId: string, visited: Set<string>, options: EngineOptions) {
+    if (this.stopRequested || this.abortController?.signal.aborted) return;
+    const next = (this.plan!.edgesBySource.get(nodeId) || []).find(
+      e => (e.sourceHandle || 'default') === 'done',
+    );
+    if (next) await this.executeFromNode(next.target, visited, options);
   }
 
   /**
@@ -626,10 +707,20 @@ export class WorkflowEngine {
       if (this.stopRequested || this.abortController?.signal.aborted) {
         throw new Error('STOP_REQUESTED');
       }
+      // 暂停期间不再往前推进等待：恢复后才继续倒计时（否则「暂停」在等待节点里形同摆设）
+      if (this.isPaused) {
+        await this.waitWhilePaused(this.options);
+        continue;
+      }
       const wait = Math.min(slice, remaining);
       await new Promise(r => setTimeout(r, wait));
       remaining -= wait;
     }
+  }
+
+  /** 本次执行中某个节点的输出变量名（组件输出 → <类型>_<输出名>） */
+  static outputVarName(activityType: string, outputName: string): string {
+    return `${activityType.replace(/\./g, '_')}_${outputName}`;
   }
 
   getRuntimeVars(): Record<string, any> {

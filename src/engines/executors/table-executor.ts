@@ -310,4 +310,99 @@ export function registerTableExecutors(register: RegisterFn) {
     ctx.log('success', `✅ 已导出 ${table.rows.length} 行到 ${filePath}（${useXlsx ? 'xlsx' : 'csv'}）`);
     return { filePath, rows: rowsData.length };
   });
+
+  register('table.fromJson', async (ctx) => {
+    const raw = ctx.config.input;
+    const dataPath = String(ctx.config.dataPath ?? '').trim();
+    const columnsRaw = String(ctx.config.columns ?? '').trim();
+    const resultVar = ctx.config.resultVariable || 'dataTable';
+
+    // 输入既可以是已经解析好的对象，也可以是 JSON 文本
+    let data: any = raw;
+    if (typeof data === 'string') {
+      const text = data.trim();
+      if (!text) {
+        ctx.log('warn', 'ℹ️ 「JSON / 数据」是空的，已生成空数据表');
+        return { table: { columns: [], rows: [] }, columns: [], rowCount: 0 };
+      }
+      try {
+        data = JSON.parse(text);
+      } catch (err: any) {
+        ctx.log('error', `❌ 这不是合法的 JSON：${err.message}`);
+        return { table: { columns: [], rows: [] }, columns: [], rowCount: 0, error: 'JSON 解析失败' };
+      }
+    }
+
+    // 接口常见形态：{ code: 0, data: { list: [...] } } —— 让用户填路径取到那一层
+    if (dataPath) {
+      const value = resolveJsonPathLite(data, dataPath);
+      if (value === undefined) {
+        ctx.log('error', `❌ 取值路径「${dataPath}」在数据里不存在`);
+        return { table: { columns: [], rows: [] }, columns: [], rowCount: 0, error: '路径不存在' };
+      }
+      data = value;
+    } else if (data && typeof data === 'object' && !Array.isArray(data)) {
+      // 没填路径时，若对象里只有一个数组字段（如 {data:[...]}），自动取它，省得用户猜
+      const arrayFields = Object.entries(data).filter(([, v]) => Array.isArray(v));
+      if (arrayFields.length === 1) {
+        ctx.log('info', `ℹ️ 数据只有「${arrayFields[0][0]}」一个列表字段，已自动取它（也可用「取值路径」显式指定）`);
+        data = arrayFields[0][1];
+      }
+    }
+
+    let table = normalizeTable(data);
+    if (columnsRaw) {
+      const wanted = columnsRaw.split(',').map((s) => s.trim()).filter(Boolean);
+      if (wanted.length) {
+        const indexOf = (name: string) => table.columns.indexOf(name);
+        table = {
+          columns: wanted,
+          rows: table.rows.map((r) => wanted.map((name) => {
+            const i = indexOf(name);
+            return i >= 0 ? r[i] : '';
+          })),
+        };
+      }
+    }
+
+    writeTable(ctx, resultVar, table);
+    if (table.rows.length === 0) {
+      ctx.log('warn', '⚠️ 没有解析出任何数据行：确认「取值路径」指到了真的列表上');
+    } else {
+      ctx.log('success', `✅ 已生成数据表：${table.rows.length} 行 × ${table.columns.length} 列（列名：${table.columns.join('、')}）`);
+    }
+    return { table, columns: table.columns, rowCount: table.rows.length };
+  });
+
+  register('table.toList', async (ctx) => {
+    const tableVar = ctx.config.tableVar;
+    const resultVar = ctx.config.resultVariable || 'rowList';
+    const table = normalizeTable(resolveDataRef(ctx, tableVar));
+    if (!table.columns.length) {
+      ctx.log('warn', 'ℹ️ 数据表是空的（没有列名），结果为空列表');
+      ctx.setVariable(resultVar, []);
+      return { list: [], count: 0 };
+    }
+    // 表头当键：遍历时写 {{item.列名}} 就能取值，比记「第几列」稳
+    const list = table.rows.map((r) => {
+      const obj: Record<string, any> = {};
+      table.columns.forEach((c, i) => { obj[c] = r[i] ?? ''; });
+      return obj;
+    });
+    ctx.setVariable(resultVar, list);
+    ctx.log('success', `✅ 已转成 ${list.length} 个对象，存入 {{${resultVar}}}（遍历时用 {{item.列名}}）`);
+    return { list, count: list.length };
+  });
+}
+
+/** 轻量 JSON 路径求值（a.b[0].c）；不依赖外部工具，路径写错时返回 undefined 让调用方报错 */
+function resolveJsonPathLite(data: any, path: string): any {
+  if (!path) return data;
+  const normalized = path.replace(/\[(\d+)\]/g, '.$1');
+  let cur = data;
+  for (const seg of normalized.split('.').map((s) => s.trim()).filter(Boolean)) {
+    if (cur === null || cur === undefined) return undefined;
+    cur = cur[seg];
+  }
+  return cur;
 }

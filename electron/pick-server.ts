@@ -18,6 +18,7 @@
 import * as http from 'http';
 import * as fs from 'fs';
 import * as path from 'path';
+import { demoPageHtml, startPageHtml } from './pick-pages';
 
 export const PICK_PORT = 27419;
 export const PICK_BASE = `http://127.0.0.1:${PICK_PORT}`;
@@ -295,6 +296,19 @@ export function createPickServer(options: PickServerOptions): PickServerHandle {
       pathname = (req.url || '/').split('?')[0];
     }
     const hostDir = options.getHostDir();
+
+    // 拾取浏览器打开后的「使用说明页」与「示例页」：避免停在 about:blank 一片空白
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/start')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(startPageHtml(`http://127.0.0.1:${port}`));
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/demo') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(demoPageHtml());
+      return;
+    }
 
     if (req.method === 'GET' && pathname === '/updates.xml') {
       sendFile(res, path.join(hostDir, 'updates.xml'), 'text/xml; charset=utf-8');

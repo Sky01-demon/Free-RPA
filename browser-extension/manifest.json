@@ -1,13 +1,25 @@
 {
   "manifest_version": 3,
   "name": "Free-RPA 元素拾取器",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "在任意网页中拾取元素（自动生成多级候选定位器），一键发送到 Free-RPA 桌面版。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "key": "MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAqRisri0FsMSZ7SE8EwdFKaLJ/zP7r0wriZRQXvHn0+76JOBjUw4XPtzdvCyfidMtToWF05rYLpxP4bWkp782TmaK7NyP67rFg6uRhu7HLfLd0I05vqW1HdxIbYsUkanaCb0UlQjMMmxLYBRVculBdTSDS3LF/nQFj3lU6PtAh6gsgm80cu44+WNPFb0/A0xcqKt5hTnaCqAITyqyqtm913kGFjDcMGI2hP2ayw/GzeftmJwZdPCcn+ZbP8Vea9pPUCmmhVmi7Wn0eLENtXgbXVEYkNSI6Lp6l5vZ9jofHPXTH9a15fQOX4kno0qrN2LvHbFxo70P3wYMxvSJBi71Es8uy+iQ1qMOZpZtg9Du8GTE5MJ+pDw5K3Tp2lH5A1V+foihI8wngJEQwoKaWLFmMKG592v+ORwbzAx11UJRtle4hzPimIUiFqExUmvffKmdEdugMCP+RBwaHf6TFuwqSt4UV45RMbKJggzp1WjuZ6QxFn7pAqGdGw9G4BzYuIGxiJevVKrgte924n6PZ7hdMzzpg4pD2H5GLE+lXLHCkMZZq1JfeYcPfvoAQCLXRYf+cF2bGzprErxRhUhQsuPSGpEcs0757TEZ3hdFi+0xmVqgyPm5d9FAx8LDeKIdClAfEvXQ3wH16MlilF5ZyllXwEkKeNuKhbqPw8iq6JKoqNsCAwEAAQ==",
   "permissions": ["activeTab", "scripting", "storage", "alarms"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
   "action": {
-    "default_title": "Free-RPA 元素拾取：点击后在网页上选择元素"
+    "default_title": "Free-RPA 元素拾取：点击后在网页上选择元素",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "minimum_chrome_version": "102",
   "background": {

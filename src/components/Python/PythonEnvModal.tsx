@@ -33,8 +33,8 @@ const INTERPRETER_OPTIONS = [
   { label: '自定义路径', value: 'custom' },
 ];
 
-const sectionStyle: React.CSSProperties = { background: '#252526', border: '1px solid #3e3e42', borderRadius: 6, padding: 12 };
-const hintStyle: React.CSSProperties = { color: '#8a8a8a', fontSize: 12, lineHeight: 1.8 };
+const sectionStyle: React.CSSProperties = { background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)', borderRadius: 6, padding: 12 };
+const hintStyle: React.CSSProperties = { color: 'var(--text-4)', fontSize: 12, lineHeight: 1.8 };
 
 const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
   const api = (window as any).electronAPI?.python;
@@ -206,7 +206,7 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
           {/* 解释器 */}
           <div style={sectionStyle}>
             <div className="flex items-center gap-2 mb-2">
-              <span className="text-sm" style={{ color: '#ccc' }}>解释器</span>
+              <span className="text-sm" style={{ color: 'var(--text-1)' }}>解释器</span>
               {envLoading ? <Spin size="small" /> : env?.ok
                 ? <Tag color="green">可用 · Python {env.version}</Tag>
                 : <Tag color="red">不可用</Tag>}
@@ -232,7 +232,7 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
 
           {/* 自定义模块目录 */}
           <div style={sectionStyle}>
-            <div className="text-sm mb-1" style={{ color: '#ccc' }}>自定义模块目录</div>
+            <div className="text-sm mb-1" style={{ color: 'var(--text-1)' }}>自定义模块目录</div>
             <div className="flex items-center gap-2">
               <Input size="small" readOnly value={modulesDir} placeholder="（未获取到）" />
               <Button size="small" icon={<FolderOpenOutlined />} onClick={handleOpenModulesDir}>打开</Button>
@@ -246,22 +246,22 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
           {/* 已安装的包 */}
           <div style={sectionStyle}>
             <div className="flex items-center gap-2 mb-2">
-              <span className="text-sm" style={{ color: '#ccc' }}>已安装的包（{packages.length}）</span>
+              <span className="text-sm" style={{ color: 'var(--text-1)' }}>已安装的包（{packages.length}）</span>
               <div className="flex-1" />
-              <Input size="small" style={{ width: 180 }} prefix={<SearchOutlined style={{ color: '#666' }} />} placeholder="搜索包名"
+              <Input size="small" style={{ width: 180 }} prefix={<SearchOutlined style={{ color: 'var(--text-4)' }} />} placeholder="搜索包名"
                 value={pkgFilter} onChange={(e) => setPkgFilter(e.target.value)} />
               <Button size="small" icon={<ReloadOutlined />} loading={pkgLoading} onClick={() => loadPackages()}>刷新</Button>
             </div>
-            <div style={{ maxHeight: 200, overflowY: 'auto', background: '#1e1e1e', borderRadius: 4, border: '1px solid #3e3e42' }}>
+            <div style={{ maxHeight: 200, overflowY: 'auto', background: 'var(--bg-panel)', borderRadius: 4, border: '1px solid var(--border-strong)' }}>
               {pkgLoading && !packages.length ? (
                 <div className="p-3 text-center"><Spin size="small" /></div>
               ) : !filtered.length ? (
-                <div className="p-3"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: '#888', fontSize: 12 }}>{packages.length ? '没有匹配的包' : '（没读到包列表，点「刷新」再试）'}</span>} /></div>
+                <div className="p-3"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span style={{ color: 'var(--text-3)', fontSize: 12 }}>{packages.length ? '没有匹配的包' : '（没读到包列表，点「刷新」再试）'}</span>} /></div>
               ) : (
                 filtered.map((p) => (
-                  <div key={p.name} className="flex items-center gap-2 px-3 py-1" style={{ borderBottom: '1px solid #2a2a2a' }}>
-                    <span className="text-xs" style={{ color: '#ddd', flex: 1 }}>{p.name}</span>
-                    <span className="text-xs" style={{ color: '#888' }}>{p.version}</span>
+                  <div key={p.name} className="flex items-center gap-2 px-3 py-1" style={{ borderBottom: '1px solid var(--bg-sunken)' }}>
+                    <span className="text-xs" style={{ color: 'var(--text-1)', flex: 1 }}>{p.name}</span>
+                    <span className="text-xs" style={{ color: 'var(--text-3)' }}>{p.version}</span>
                     <Popconfirm title={`卸载 ${p.name}？`} okText="卸载" cancelText="取消" onConfirm={() => handleUninstall(p.name)}>
                       <Button size="small" type="text" danger icon={<DeleteOutlined />} loading={removing === p.name} />
                     </Popconfirm>
@@ -273,7 +273,7 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
 
           {/* 装包 */}
           <div style={sectionStyle}>
-            <div className="text-sm mb-2" style={{ color: '#ccc' }}>安装新包</div>
+            <div className="text-sm mb-2" style={{ color: 'var(--text-1)' }}>安装新包</div>
             <Input.TextArea rows={2} placeholder="requests,pandas 或一行一个；也可直接写 requirements.txt 的完整路径（路径含空格时用引号括起来）"
               value={installInput} onChange={(e) => setInstallInput(e.target.value)} />
             <div className="flex items-center gap-2 mt-2 flex-wrap">
@@ -282,9 +282,9 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
                 <Input size="small" style={{ width: 260 }} placeholder="https://pypi.example.com/simple"
                   value={mirrorUrl} onChange={(e) => setMirrorUrl(e.target.value)} />
               )}
-              <span className="text-xs" style={{ color: '#aaa' }}>升级到最新版</span>
+              <span className="text-xs" style={{ color: 'var(--text-3)' }}>升级到最新版</span>
               <Switch size="small" checked={upgrade} onChange={setUpgrade} />
-              <span className="text-xs" style={{ color: '#aaa' }}>装到用户目录</span>
+              <span className="text-xs" style={{ color: 'var(--text-3)' }}>装到用户目录</span>
               <Switch size="small" checked={userSite} onChange={setUserSite} />
               <div className="flex-1" />
               <Button size="small" type="primary" icon={<DownloadOutlined />} loading={installing} onClick={handleInstall}>
@@ -292,7 +292,7 @@ const PythonEnvModal: React.FC<PythonEnvModalProps> = ({ open, onClose }) => {
               </Button>
             </div>
             {installLog && (
-              <pre className="mt-2 text-xs" style={{ maxHeight: 160, overflow: 'auto', background: '#1e1e1e', color: '#bbb', padding: 8, borderRadius: 4, border: '1px solid #3e3e42', whiteSpace: 'pre-wrap', marginBottom: 0 }}>{installLog}</pre>
+              <pre className="mt-2 text-xs" style={{ maxHeight: 160, overflow: 'auto', background: 'var(--bg-panel)', color: 'var(--text-2)', padding: 8, borderRadius: 4, border: '1px solid var(--border-strong)', whiteSpace: 'pre-wrap', marginBottom: 0 }}>{installLog}</pre>
             )}
           </div>
         </div>

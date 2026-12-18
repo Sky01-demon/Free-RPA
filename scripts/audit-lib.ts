@@ -159,6 +159,7 @@ const EXPECTED_CALLS: Record<string, string[]> = {
 
 interface Fixtures { workDir: string; xlsx: string; csv: string; txt: string; subFlow: string; png: string }
 
+
 function fixturesFor(type: string, f: Fixtures): Record<string, any> {
   const map: Record<string, Record<string, any>> = {
     'file.readFile': { filePath: f.txt, encoding: 'utf-8', resultVar: 'fileContent' },
@@ -195,6 +196,9 @@ function fixturesFor(type: string, f: Fixtures): Record<string, any> {
     'table.filter': { tableVar: '{"columns":["姓名","年龄"],"rows":[["张三",18],["李四",20]]}', column: '年龄', operator: 'gt', value: 19, resultVariable: 'auditFiltered' },
     'table.transform': { tableVar: '{"columns":["姓名","年龄"],"rows":[["张三",18],["李四",20]]}', operation: 'sort', column: '年龄', order: 'desc', numeric: true, limit: 1, resultVariable: 'auditTable' },
     'table.export': { tableVar: '{"columns":["姓名","年龄"],"rows":[["张三",18]]}', filePath: path.join(f.workDir, 'table-out.xlsx'), format: 'xlsx', sheetName: 'Sheet1', includeHeader: true, resultVariable: 'auditPath' },
+    // 接口返回的典型形态：列表包在 data.list 里，靠「取值路径」取到
+    'table.fromJson': { input: '{"code":0,"data":{"list":[{"姓名":"张三","年龄":18},{"姓名":"李四","年龄":20}]}}', dataPath: 'data.list', columns: '', resultVariable: 'auditTable' },
+    'table.toList': { tableVar: '{"columns":["姓名","年龄"],"rows":[["张三",18],["李四",20]]}', resultVariable: 'auditRowList' },
     'desktop.mouseClick': { clickMode: 'coordinates', x: 10, y: 20, templatePath: f.png, threshold: 0.8, button: 'left', clickCount: 1, delay: 0, moveDuration: 0 },
     'desktop.mouseMove': { x: 10, y: 20, duration: 0 },
     'desktop.keyboard': { text: 'hi', interval: 0 },
