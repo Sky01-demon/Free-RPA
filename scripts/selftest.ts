@@ -9,6 +9,7 @@ import { runE2E } from './e2e-flows';
 import { FIND_HELPER, PICKER_SCRIPT, buildPickInjectionScript, buildTypeScript, buildExtractScript, buildWaitStateScript, buildElementRectScript, nth1 } from '../electron/browser-manager';
 import { createPickServer, verifyExtensionServing, readUpdateManifest, PickBridge } from '../electron/pick-server';
 import { extensionCacheMarkerPath, pinExtensionToToolbar, profilePrefsPath, readPinnedExtensions, syncExtensionWorkerCache } from '../electron/extension-profile';
+import { loadOrCreateExtensionSigningKey, withExtensionPublicKey } from '../electron/extension-signing';
 import net from 'node:net';
 import { useWorkflowStore } from '../src/store/workflow-store';
 import { useUIStore, MAX_LOG_ENTRIES } from '../src/store/ui-store';
@@ -3162,15 +3163,43 @@ async function testComponentFixes() {
         (mainSrc.match(/registerCapabilityIPC\(\)/g) || []).length >= 3 && mainSrc.includes('if (capabilityIpcRegistered) return;'));
       check('执行器在缺桌面能力时降级提示而不是把流程带崩', pythonExecSrc.includes('需要 Electron 桌面版') && pythonExecSrc.includes("ctx.log('warn'"));
       check('工具栏挂了「Python 环境」面板入口', toolbarSrc.includes('PythonEnvModal') && toolbarSrc.includes('setPythonOpen(true)'));
-      // 插件签名私钥不上传：别人克隆后要用 scripts/gen-extension-key.cjs 自己生成，
-      // 两边的扩展 ID 算法必须同源，否则生成的 key 会被应用自己的校验挡住。
-      const keyScriptSrc = fs.readFileSync(path.join(process.cwd(), 'scripts', 'gen-extension-key.cjs'), 'utf-8');
+      // 插件签名私钥只在本机 userData 生成，不能进入源码/安装包；旧版固定私钥对应 ID 必须自动淘汰。
       const mkSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'main.ts'), 'utf-8');
-      check('生成私钥的脚本与主进程用的是同一套扩展 ID 算法',
-        keyScriptSrc.includes("'abcdefghijklmnop'[parseInt(c, 16)]") && mkSrc.includes("'abcdefghijklmnop'[parseInt(c, 16)]"));
+      const signingSrc = fs.readFileSync(path.join(process.cwd(), 'electron', 'extension-signing.ts'), 'utf-8');
+      const extManifest = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'browser-extension', 'manifest.json'), 'utf-8'));
+      const builderCfg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'electron-builder.json'), 'utf-8'));
+      check('打包配置不包含 build-assets（签名私钥不进入安装包）',
+        Array.isArray(builderCfg.files) && !builderCfg.files.some((f: any) => String(f).includes('build-assets')));
+      check('浏览器插件源清单不再携带固定签名公钥', !Object.prototype.hasOwnProperty.call(extManifest, 'key'));
+      check('主进程不再读取 build-assets 固定私钥，改用本机签名身份',
+        mkSrc.includes('loadOrCreateExtensionSigningKey') && !mkSrc.includes('extension-key.pem'));
+      check('签名身份模块含扩展 ID 算法与自动轮换保护',
+        signingSrc.includes("'abcdefghijklmnop'[parseInt(c, 16)]") && signingSrc.includes('rotatedFromRetired')
+        && signingSrc.includes("'fkbmcflmpmibhkelcmfenidfcfljfceh'"));
       const readmeSrc = fs.readFileSync(path.join(process.cwd(), 'README.md'), 'utf-8');
-      check('README 写清了「克隆后要自己生成插件私钥」',
-        readmeSrc.includes('gen-extension-key.cjs') && readmeSrc.includes('插件签名私钥') && /不在仓库里/.test(readmeSrc));
+      check('README 写清了私钥只在本机自动生成、不放仓库也不放安装包',
+        readmeSrc.includes('浏览器插件签名密钥') && readmeSrc.includes('自动生成')
+        && readmeSrc.includes('不在仓库里，也不在安装包里'));
+      const signDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free-rpa-sign-'));
+      try {
+        const keyPath = path.join(signDir, 'key.pem');
+        const first = loadOrCreateExtensionSigningKey(keyPath);
+        const again = loadOrCreateExtensionSigningKey(keyPath);
+        check('首次运行自动生成合法扩展 ID 与 RSA 公钥',
+          /^[a-p]{32}$/.test(first.appId) && first.publicKeyBase64.length > 500);
+        check('再次读取复用同一本机私钥与扩展 ID',
+          first.appId === again.appId && first.publicKeyBase64 === again.publicKeyBase64 && !again.rotatedFromRetired);
+        const source = { name: 'probe', version: '1.0.0' };
+        const runtimeManifest = withExtensionPublicKey(source, first.publicKeyBase64);
+        check('运行时 manifest 注入本机公钥且不修改源对象',
+          runtimeManifest.key === first.publicKeyBase64 && !Object.prototype.hasOwnProperty.call(source, 'key'));
+        const fakeOld = loadOrCreateExtensionSigningKey(path.join(signDir, 'old.pem'), []);
+        const rotated = loadOrCreateExtensionSigningKey(path.join(signDir, 'old.pem'), [fakeOld.appId]);
+        check('读到已退役旧 key 会自动轮换，不再复用泄露的扩展 ID',
+          rotated.rotatedFromRetired === fakeOld.appId && rotated.appId !== fakeOld.appId);
+      } finally {
+        await fsp.rm(signDir, { recursive: true, force: true }).catch(() => {});
+      }
       check('Python 环境面板真的调 electronAPI.python.*（探测/装包/卸载/列表/模块目录）',
         /electronAPI\?\.python/.test(pythonModalSrc) && pythonModalSrc.includes('pipInstall') && pythonModalSrc.includes('pipUninstall') && pythonModalSrc.includes('listPackages') && pythonModalSrc.includes('openModulesDir'));
     }

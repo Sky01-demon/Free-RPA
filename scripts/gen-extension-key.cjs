@@ -1,8 +1,10 @@
 /**
- * 生成浏览器插件的 CRX3 签名私钥。
+ * 手动生成离线测试用的浏览器插件 CRX3 签名密钥。
  *
- * 为什么需要它：`build-assets/extension-key.pem` 是**私有签名密钥**，不上传到公开仓库。
- * 克隆下来的人需要自己生成一把 key，并把对应的公钥填回 manifest.json，插件才能被浏览器装入。
+ * 注意：桌面版从 v1.7.2 起已改为首次运行时在用户数据目录 plugin-host/key.pem
+ * 自动生成并使用本机密钥，不再读取 build-assets/extension-key.pem。
+ * 仓库里的 browser-extension/manifest.json 也必须保持不含固定 key；运行时副本才会临时注入公钥。
+ * 本脚本只保留给离线测试/排障使用，生成的文件不要提交。
  *
  * 用法：
  *   node scripts/gen-extension-key.cjs                    # 写到 build-assets/extension-key.pem（已存在则拒绝覆盖）
@@ -10,10 +12,7 @@
  *   node scripts/gen-extension-key.cjs --bits 2048        # 默认 4096（与原项目一致）
  *   node scripts/gen-extension-key.cjs --force            # 明确要换 key（旧 key 会被覆盖，先自己备份）
  *
- * 生成后必须做的一件事：把打印出来的 `"key": "..."` 填到 browser-extension/manifest.json 的 key 字段。
- *   —— 扩展 ID 由私钥派生（SHA256(公钥 SPKI) 前 16 字节 → a~p），manifest.key 必须与私钥同源，
- *      否则浏览器会以 Invalid key 拒绝安装（桌面版里也会直接报「私钥与 manifest.json 的 key 不匹配」）。
- *   换过 key 之后还要删掉旧的 <用户数据>/plugin-host/key.pem，否则应用仍会用旧 ID 打包插件。
+ * 扩展 ID 由私钥派生（SHA256(公钥 SPKI) 前 16 字节 → a~p）；不要把本脚本的产物当成应用默认身份。
  */
 const crypto = require('crypto');
 const fs = require('fs');
@@ -83,10 +82,10 @@ function main() {
   console.log('');
   console.log(`扩展 ID：${info.appId}`);
   console.log('');
-  console.log('把下面这一行（含引号与逗号）填到 browser-extension/manifest.json 的 "key" 字段：');
+  console.log('本次测试公钥（只供临时测试用；不要填进浏览器插件源 manifest.json）：');
   console.log(`  "key": "${info.manifestKey}",`);
   console.log('');
-  console.log('别忘了：删掉 <用户数据目录>/plugin-host/key.pem 与 extension.crx（旧 ID 的缓存），再重启应用。');
+  console.log('桌面版正式运行时会在 <用户数据目录>/plugin-host/key.pem 自动生成并使用自己的密钥，不读取 build-assets。');
   console.log('自检：node scripts/check-extension-pkg.cjs');
   return ok ? 0 : 1;
 }

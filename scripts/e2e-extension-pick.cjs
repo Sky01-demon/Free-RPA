@@ -237,16 +237,15 @@ async function rmDirWithRetry(dir) {
       let targets = [];
       for (let i = 0; i < 20; i++) {
         try { targets = await getJson(`http://127.0.0.1:${debugPort}/json/list`); } catch { targets = []; }
-        if (targets.some((t) => (t.url || '').includes('fkbmcflmpmibhkelcmfenidfcfljfceh'))) break;
+        if (targets.some((t) => t.type === 'service_worker' && (t.url || '').startsWith('chrome-extension://'))) break;
         await sleep(500);
       }
-      const sw = targets.find((t) => (t.url || '').includes('fkbmcflmpmibhkelcmfenidfcfljfceh'))
-        || targets.find((t) => t.type === 'service_worker');
-      check('插件已随启动加载（无需点「启用」）', !!sw && (sw.url || '').includes('fkbmcflmpmibhkelcmfenidfcfljfceh'), sw?.url || '未找到插件的 service worker');
+      const sw = targets.find((t) => t.type === 'service_worker' && (t.url || '').startsWith('chrome-extension://'));
+      check('插件已随启动加载（无需点「启用」）', !!sw, sw?.url || '未找到插件的 service worker');
     } else {
       const loaded = await c.send('Extensions.loadUnpacked', { path: EXT_DIR });
       const extId = loaded?.result?.id || '';
-      check('未打包插件加载成功', extId === 'fkbmcflmpmibhkelcmfenidfcfljfceh', extId);
+      check('未打包插件加载成功', /^[a-p]{32}$/.test(extId), extId);
     }
 
     // 内置 Chromium 会忽略命令行的网址参数（实测），所以统一由桌面版接管后再导航：
@@ -285,7 +284,7 @@ async function rmDirWithRetry(dir) {
       const targets = await getJson(`http://127.0.0.1:${debugPort}/json/list`).catch(() => []);
       const list = Array.isArray(targets) ? targets : [];
       return {
-        sw: list.find((t) => (t.url || '').includes('fkbmcflmpmibhkelcmfenidfcfljfceh')) || null,
+        sw: list.find((t) => t.type === 'service_worker' && (t.url || '').startsWith('chrome-extension://')) || null,
         pages: list.filter((t) => t.type === 'page').length,
       };
     };
@@ -316,7 +315,7 @@ async function rmDirWithRetry(dir) {
         await c.ready;
         if (!LOAD_EXTENSION) {
           const loaded2 = await c.send('Extensions.loadUnpacked', { path: EXT_DIR });
-          check('重试后未打包插件加载成功', (loaded2?.result?.id || '') === 'fkbmcflmpmibhkelcmfenidfcfljfceh', loaded2?.result?.id || '');
+          check('重试后未打包插件加载成功', /^[a-p]{32}$/.test(loaded2?.result?.id || ''), loaded2?.result?.id || '');
         }
         await openTestPage('重试后测试页已重新打开并就绪');
         status = await waitConnected(20000);

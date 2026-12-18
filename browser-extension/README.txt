@@ -14,7 +14,7 @@ Free-RPA 浏览器插件 - 安装与使用说明
 原理：写入当前用户的「外部扩展注册表」
    HKCU\Software\Google\Chrome\Extensions\<扩展ID>   path=<本地CRX>  version=<版本>
    HKCU\Software\Microsoft\Edge\Extensions\<扩展ID>   path / version
-指向桌面版签名生成好的 CRX3（扩展 ID 固定为 fkbmcflmpmibhkelcmfenidfcfljfceh）。
+指向桌面版签名生成好的 CRX3（扩展 ID 由本机自动生成的签名密钥派生，每台电脑可能不同）。
 这一点与影刀（ShadowBot-V2/V3.crx）的做法一致。注册表只引用本地文件，不需要插件服务在线。
 
 【方式二：手动加载（开发者模式，适合临时调试）】

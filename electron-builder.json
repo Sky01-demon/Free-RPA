@@ -9,8 +9,7 @@
     "dist-electron/**/*",
     "browser-extension/**/*",
     "node_modules/playwright/**/*",
-    "node_modules/playwright-core/**/*",
-    "build-assets/**/*"
+    "node_modules/playwright-core/**/*"
   ],
   "win": {
     "target": "nsis",

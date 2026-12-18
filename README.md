@@ -1,12 +1,12 @@
 # Free-RPA - 可视化流程自动化平台
 
-> 当前版本：**1.7.1**（Electron 桌面版）
+> 当前版本：**1.7.2**（Electron 桌面版）
 
 免费的RPA平台，定时任务、exe导出等功能都支持
 
 ## 🚀 快速启动
 
-> 环境要求：Node.js 20+（开发与实测使用 v24.19.0）。克隆后先在仓库根目录执行 `npm install` 安装依赖（含 Electron）；首次用浏览器插件拾取还需按下面「插件签名私钥」生成自己的签名密钥。
+> 环境要求：Node.js 20+（开发与实测使用 v24.19.0）。克隆后先在仓库根目录执行 `npm install` 安装依赖（含 Electron）；浏览器插件的签名密钥会在首次运行时自动生成，无需手工配置。
 
 **双击运行：** `启动Free-RPA.bat`
 
@@ -31,28 +31,25 @@ npm run electron:build
 
 GitHub **Releases** 页面可直接下载 Windows 安装包（不需要自己编译）：
 
-- [Free-RPA v1.7.1 Releases](https://github.com/Sky01-demon/Free-RPA/releases/tag/v1.7.1)
-- 安装包附件名：`Free-RPA.Setup.1.7.1.exe`（约 127.6 MB，双击安装；安装包是 Electron 1.7.1 桌面版）
+- [Free-RPA v1.7.2 Releases](https://github.com/Sky01-demon/Free-RPA/releases/tag/v1.7.2)
+- 安装包附件名：`Free-RPA.Setup.1.7.2.exe`（双击安装；安装包是 Electron 1.7.2 桌面版）
 - GitHub 会把附件文件名中的空格转换为点号；该 Release 仅提供安装包附件，SHA-256 校验值见 Release 说明
 
 如果页面打不开，说明维护者还没有发布该版本；可先按下面「打包为 .exe」自己构建，或到 Releases 总页查看最新版。
 
-## 🔑 插件签名私钥（克隆后必做一步）
+## 🔐 浏览器插件签名密钥
 
-`build-assets/extension-key.pem` 是浏览器插件的 **CRX3 私有签名密钥**，已被 `.gitignore` 排除、**不在仓库里**
-（扩展 ID 由私钥派生，公开它等于让别人能冒充你的扩展 ID）。克隆后按两步补上，插件相关功能才能用：
+桌面版的浏览器插件使用 CRX3 签名。签名私钥**不在仓库里，也不在安装包里**：首次运行或首次安装插件时，应用会在当前用户的用户数据目录自动生成一把 RSA-4096 私钥：
 
-1. 生成一把自己的 key（已存在会拒绝覆盖，确认要换才加 `--force`）：
-   ```bash
-   node scripts/gen-extension-key.cjs
-   ```
-   它会打印扩展 ID，以及一行可直接粘贴的 `"key": "..."`。
-2. 把那一行填到 `browser-extension/manifest.json` 的 `key` 字段（必须与私钥同源，否则浏览器以
-   Invalid key 拒绝安装，桌面版也会直接报「插件签名私钥与 manifest.json 的 key 不匹配」）。
-   换过 key 后删掉旧的 `<用户数据目录>/plugin-host/key.pem` 与 `extension.crx`（旧 ID 的缓存）再重启应用。
+```text
+%APPDATA%\free-rpa\plugin-host\key.pem
+```
 
-自检：`node scripts/check-extension-pkg.cjs`（核对 manifest.key ↔ 私钥 ↔ CRX ↔ 外部扩展注册表 ↔ 浏览器里真实装入状态）。
-自己生成的 key 会得到**与你自己的 key 对应**的扩展 ID，与作者机器上的 ID 不同属正常。
+- 该私钥只保存在本机，不要提交或分享；克隆源码后无需手工生成或填写 `key`。
+- 应用打包插件时会向运行时的 `plugin-host/ext-src/manifest.json` 写入对应公钥，使未打包加载与 CRX 的扩展 ID 一致；仓库里的 `browser-extension/manifest.json` 不包含固定签名 key。
+- 扩展 ID 由本机私钥派生，因此不同电脑上可能不同；这是正常行为。
+- 旧版安装包里的固定签名私钥已随 v1.7.1 安装包公开并作废。新版检测到旧 key 会自动生成新密钥并淘汰旧扩展 ID；如果旧扩展仍留在浏览器里，请从浏览器扩展页手动移除。
+- 如需排查，可运行 `node scripts/check-extension-pkg.cjs`（检查本机签名私钥、运行时 manifest、CRX、注册表与浏览器真实装入状态）。
 
 ## 🔢 版本号
 
@@ -284,6 +281,11 @@ node scripts/e2e-python.cjs               # 真机：真实 Python 解释器上�
 ---
 
 ## 📝 版本记录
+
+### v1.7.2（安全更新：浏览器插件签名私钥不再随包分发）
+- **安全修复**：移除随安装包打包的扩展签名私钥，改用首次运行时在本机用户数据目录自动生成的 RSA-4096 签名密钥；旧版固定扩展 ID 作废，检测到旧 key 会自动轮换并清理旧注册信息。
+- **打包**：`electron-builder.json` 不再包含 `build-assets/`；浏览器插件源清单不再带固定公钥，运行时才向 `plugin-host/ext-src/manifest.json` 注入本机公钥。
+- **文档**：更新克隆后的插件签名密钥说明，并修正 v1.7.1 Release 附件说明。
 
 ### v1.7.1（修复：拾取浏览器空白页 + 工具栏看不到插件 + 插件偶发连不上）
 - **修复「内置浏览器打开是空白」**：原来启动后的标签页停在 `about:blank`。现在没有指定目标网址时会打开本地**使用说明页**（`/start`）：可直接输入网址或关键词、看到插件连接状态、四步学会拾取，还提供离线可用的**示例页面**（`/demo`，含按钮 / 输入框 / 下拉 / 列表，点右上角靶心就能试拾取）。页面底部也说明了「Chrome 测试版」横幅是随应用分发的 Chromium 自带提示，不影响使用。

@@ -2,7 +2,8 @@
  * 插件安装体检（只读，不改任何东西）
  * 用法: node scripts/check-extension-pkg.cjs
  *
- * 检查链：manifest.key ↔ 签名私钥 ↔ CRX 包 ↔ 外部扩展注册表 ↔ 浏览器里真实的装入/启用状态
+ * 检查链：本机签名私钥 ↔ 运行时 manifest 公钥 ↔ CRX 包 ↔ 外部扩展注册表 ↔ 浏览器里真实的装入/启用状态
+ * 签名私钥只在用户数据目录 plugin-host/key.pem 自动生成，仓库/安装包不带固定 key。
  */
 const fs = require('fs');
 const path = require('path');
@@ -50,11 +51,15 @@ function regQuery(key) {
 }
 
 (async () => {
-  const manifestPath = path.join(ROOT, 'browser-extension', 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-  const keyPath = path.join(ROOT, 'build-assets', 'extension-key.pem');
+  const hostDir = path.join(process.env.APPDATA || '', 'free-rpa', 'plugin-host');
+  const sourceManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'browser-extension', 'manifest.json'), 'utf-8'));
+  const runtimeManifestPath = path.join(hostDir, 'ext-src', 'manifest.json');
+  const manifest = fs.existsSync(runtimeManifestPath)
+    ? JSON.parse(fs.readFileSync(runtimeManifestPath, 'utf-8'))
+    : sourceManifest;
+  const keyPath = path.join(hostDir, 'key.pem');
 
-  console.log('[1] 扩展 ID 三方一致（改了 key/私钥会让浏览器判定为“不同插件”）');
+  console.log('[1] 本机签名私钥与运行时扩展身份');
   let idFromManifest = '';
   if (manifest.key) idFromManifest = appIdFromSpki(Buffer.from(manifest.key, 'base64'));
   let idFromPem = '';
@@ -68,13 +73,12 @@ function regQuery(key) {
       pemUsable = true;
     } catch (e) { info('私钥加载失败: ' + e.message); }
   }
-  ok('manifest.json 含 key', !!manifest.key);
-  ok('build-assets/extension-key.pem 可用', pemUsable);
-  ok('manifest.key 与私钥同源', !!idFromManifest && idFromManifest === idFromPem,
+  ok('仓库源 manifest 不带固定签名公钥', !Object.prototype.hasOwnProperty.call(sourceManifest, 'key'));
+  ok('本机签名私钥 key.pem 可用', pemUsable, keyPath);
+  ok('运行时 manifest.key 与私钥同源', !!idFromManifest && idFromManifest === idFromPem,
     `manifest=${idFromManifest || '-'} pem=${idFromPem || '-'}`);
   info(`扩展 ID: ${idFromManifest || '-'}，版本: ${manifest.version}`);
 
-  const hostDir = path.join(process.env.APPDATA || '', 'free-rpa', 'plugin-host');
   const crxPath = path.join(hostDir, 'extension.crx');
 
   console.log('\n[2] CRX 包（桌面版运行时会自动生成到 userData/plugin-host）');

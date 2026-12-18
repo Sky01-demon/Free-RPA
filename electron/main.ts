@@ -27,6 +27,7 @@ import { registerDbIPC } from './db-manager';
 import { buildStartProcessScript, buildKillProcessScript, buildListProcessScript } from './process-powershell';
 import { registerPythonIPC } from './python-manager';
 import { extensionCacheMarkerPath, pinExtensionToToolbar, syncExtensionWorkerCache } from './extension-profile';
+import { loadOrCreateExtensionSigningKey, withExtensionPublicKey } from './extension-signing';
 
 let mainWindow: BrowserWindow | null = null;
 /** 机器人模式（导出的 exe / --run-robot）下的运行会话；普通编辑器模式恒为 null */
@@ -161,12 +162,6 @@ function pluginHostDir(): string {
   return path.join(app.getPath('userData'), 'plugin-host');
 }
 
-/** 扩展 ID = SHA256(公钥 SPKI) 前 16 字节映射为 a-p */
-function appIdFromSpki(spkiDer: Buffer): string {
-  return crypto.createHash('sha256').update(spkiDer).digest().subarray(0, 16)
-    .toString('hex').replace(/[0-9a-f]/g, (c) => 'abcdefghijklmnop'[parseInt(c, 16)]);
-}
-
 // 源目录指纹：源码变化时重新打包（避免改了插件却still用旧 CRX）
 function dirFingerprint(dir: string): string {
   const hash = crypto.createHash('sha256');
@@ -175,18 +170,6 @@ function dirFingerprint(dir: string): string {
     hash.update(fs.readFileSync(f));
   }
   return hash.digest('hex');
-}
-
-function resolveExtensionKeySeed(): string | null {
-  const candidates = [
-    path.join(app.getAppPath(), 'build-assets', 'extension-key.pem'),
-    path.join(__dirname, '..', 'build-assets', 'extension-key.pem'),
-    path.join(process.resourcesPath || '', 'build-assets', 'extension-key.pem'),
-  ];
-  for (const seed of candidates) {
-    try { if (seed && fs.existsSync(seed)) return seed; } catch { /* ignore */ }
-  }
-  return null;
 }
 
 async function ensureExtensionPackage(force = false): Promise<{ appId: string; version: string; crxPath: string; xmlPath: string }> {
@@ -199,33 +182,26 @@ async function ensureExtensionPackage(force = false): Promise<{ appId: string; v
   const src = resolveExtensionSourceDir();
   const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf-8'));
 
-  // 私钥播种：首次运行（或 key.pem 丢失）时，从应用内置的固定私钥恢复，
-  // 对齐影刀做法——扩展 ID 全局固定（fkbmcflmpmibhkelcmfenidfcfljfceh），不随机器变化
-  if (!fs.existsSync(keyPath)) {
-    const seed = resolveExtensionKeySeed();
-    if (!seed) throw new Error('缺少内置插件签名私钥(build-assets/extension-key.pem)，无法打包插件');
-    fs.copyFileSync(seed, keyPath);
-  }
-
-  // 【一致性校验】manifest.key 必须与签名私钥同源，否则浏览器会拒绝安装（Invalid key）
-  let appId = '';
-  try {
-    const priv = crypto.createPrivateKey(fs.readFileSync(keyPath));
-    appId = appIdFromSpki(crypto.createPublicKey(priv).export({ type: 'spki', format: 'der' }) as Buffer);
-    if (manifest.key) {
-      const manifestAppId = appIdFromSpki(Buffer.from(manifest.key, 'base64'));
-      if (manifestAppId !== appId) {
-        throw new Error(`插件签名私钥与 manifest.json 的 key 不匹配（私钥=${appId}，manifest=${manifestAppId}）：浏览器会拒绝安装，请恢复 build-assets/extension-key.pem 或更新 manifest.key`);
-      }
+  // 签名私钥只在本机 userData 中生成；安装包里不再携带任何私钥。
+  // 旧版固定 key 已随 v1.7.1 安装包泄露，loadOrCreateExtensionSigningKey 会自动将它换掉。
+  const signing = loadOrCreateExtensionSigningKey(keyPath);
+  const appId = signing.appId;
+  if (signing.rotatedFromRetired) {
+    for (const b of ['chrome', 'edge'] as const) {
+      await regExec(['delete', `${EXT_REGISTRY_BASE[b]}\\${signing.rotatedFromRetired}`, '/f']).catch(() => '');
     }
-  } catch (err: any) {
-    if (String(err.message || '').includes('不匹配')) throw err;
-    throw new Error(`插件签名私钥不可用：${err.message}`);
   }
 
   // 打包版应用中插件目录在 asar 内，crx3 无法直接读取——先解包到真实目录
   const extSrc = path.join(hostDir, 'ext-src');
   copyDirSync(src, extSrc);
+  // 仓库源 manifest 不带 key；只给本次运行副本注入本机签名公钥。
+  // --load-extension 加载未打包目录时会用该公钥派生扩展 ID，必须与签名 CRX 的 ID 一致。
+  fs.writeFileSync(
+    path.join(extSrc, 'manifest.json'),
+    JSON.stringify(withExtensionPublicKey(manifest, signing.publicKeyBase64), null, 2) + '\n',
+    'utf-8',
+  );
   if (!fs.existsSync(path.join(extSrc, 'manifest.json'))) {
     throw new Error('插件源文件复制失败：缺少 manifest.json');
   }

@@ -3,7 +3,7 @@
  *
  * 验证的是与 electron/main.ts 完全相同的机制——**外部扩展注册表**（影刀同款）：
  *   HKCU\Software\<Google\Chrome|Microsoft\Edge>\Extensions\<扩展ID>
- *     path    = 本地 CRX3 路径（由 build-assets/extension-key.pem 签名）
+ *     path    = 本地 CRX3 路径（由本次测试临时生成的签名私钥签名）
  *     version = CRX 里的版本号
  * 为什么不用 ExtensionInstallForcelist：实测 Chrome 152 / Edge 153 在**未受管设备**上
  * 直接忽略 HKCU 策略（连 RestoreOnStartup 都不生效），写进去也永远装不上。
@@ -21,6 +21,7 @@ const os = require('os');
 const path = require('path');
 const net = require('net');
 const http = require('http');
+const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -116,14 +117,22 @@ function collectFiles(dir, out = []) {
 }
 
 async function buildPackage(dir) {
-  const src = path.join(ROOT, 'browser-extension');
-  const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf-8'));
+  const sourceDir = path.join(ROOT, 'browser-extension');
+  const src = path.join(dir, 'extension-src');
   fs.mkdirSync(dir, { recursive: true });
+  fs.cpSync(sourceDir, src, { recursive: true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf-8'));
+  // 与桌面版运行时的隔离模型一致：测试密钥只写临时目录，公钥只注入本次运行副本。
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 4096 });
+  const keyPath = path.join(dir, 'test-extension-key.pem');
+  fs.writeFileSync(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { encoding: 'utf-8', mode: 0o600 });
+  manifest.key = crypto.createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).toString('base64');
+  fs.writeFileSync(path.join(src, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
   const crxPath = path.join(dir, 'extension.crx');
   await require('crx3')(collectFiles(src), {
     crxPath,
     zipPath: path.join(dir, 'extension.zip'),
-    keyPath: path.join(ROOT, 'build-assets', 'extension-key.pem'),
+    keyPath,
     xmlPath: path.join(dir, 'updates.xml'),
     crxURL: 'http://127.0.0.1:27419/extension.crx',
     name: 'Free-RPA Picker',
@@ -312,7 +321,7 @@ async function cleanupTestState() {
   const pkg = await buildPackage(hostDir);
   const magic = fs.readFileSync(pkg.crxPath).subarray(0, 4).toString('latin1');
   check('CRX3 生成成功', magic === 'Cr24', magic);
-  check('扩展 ID 全局稳定', pkg.appId === 'fkbmcflmpmibhkelcmfenidfcfljfceh', pkg.appId);
+  check('扩展 ID 由本次签名公钥派生', /^[a-p]{32}$/.test(pkg.appId), pkg.appId);
   check('扩展版本取自 manifest', !!pkg.version, pkg.version);
 
   const browsers = BROWSER_ARG === 'both' ? ['chrome', 'edge'] : [BROWSER_ARG];
