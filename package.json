@@ -2,6 +2,7 @@
   "name": "free-rpa",
   "version": "1.7.1",
   "description": "Free-RPA - 可视化流程自动化平台",
+  "license": "MIT",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",

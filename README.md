@@ -32,8 +32,8 @@ npm run electron:build
 GitHub **Releases** 页面可直接下载 Windows 安装包（不需要自己编译）：
 
 - [Free-RPA v1.7.1 Releases](https://github.com/Sky01-demon/Free-RPA/releases/tag/v1.7.1)
-- 安装包文件名：`Free-RPA Setup 1.7.1.exe`（约 127.6 MB，双击安装；安装包是 Electron 1.7.1 桌面版）
-- 该 Release 另附 `.blockmap`、`latest.yml` 与 `SHA256.txt`（校验用）
+- 安装包附件名：`Free-RPA.Setup.1.7.1.exe`（约 127.6 MB，双击安装；安装包是 Electron 1.7.1 桌面版）
+- GitHub 会把附件文件名中的空格转换为点号；该 Release 仅提供安装包附件，SHA-256 校验值见 Release 说明
 
 如果页面打不开，说明维护者还没有发布该版本；可先按下面「打包为 .exe」自己构建，或到 Releases 总页查看最新版。
 
@@ -372,3 +372,13 @@ node scripts/e2e-python.cjs               # 真机：真实 Python 解释器上�
 
 ### v1.1.0
 - 网页对象 / 元素对象（元素库引用、相似元素组「第几个」）、浏览器插件零点击拾取、数据表与文件操作等基础能力
+
+---
+
+## 📄 开源许可证
+
+本项目采用 [MIT License](LICENSE) 开源，版权归 Sky01-demon 所有。
+
+你可以自由使用、复制、修改、合并、发布、分发、再许可和/或销售本软件，但需保留版权声明和许可声明。软件按“原样”提供，不附带任何明示或暗示的担保。
+
+第三方依赖仍遵循其各自的许可证。
