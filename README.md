@@ -377,10 +377,10 @@ node scripts/e2e-python.cjs               # 真机：真实 Python 解释器上�
 
 ---
 
-## 📄 开源许可证
+## 📄 许可证
 
-本项目采用 [MIT License](LICENSE) 开源，版权归 Sky01-demon 所有。
+本项目自 2026-12-20 起采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)，SPDX 标识为 `LicenseRef-MITNC-1.0`。
 
-你可以自由使用、复制、修改、合并、发布、分发、再许可和/或销售本软件，但需保留版权声明和许可声明。软件按“原样”提供，不附带任何明示或暗示的担保。
+MITNC-1.0 对除 **Anthropic, PBC** 及其关联方、代表其行事的雇员或承包商、以及为其服务的爬虫、模型、产品与自动化系统之外的所有人，授予与 MIT 风格一致的宽松权利。完整定义、排除范围、终止条款及免责声明以 [LICENSE](LICENSE) 原文为准（许可证文本来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)）。
 
-第三方依赖仍遵循其各自的许可证。
+该许可证属于 **source-available**，并非 OSI 批准的开源许可证。此前已按 MIT 发布的版本仍受其原 MIT 许可约束；第三方依赖仍遵循其各自的许可证。
